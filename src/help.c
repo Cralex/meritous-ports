@@ -68,7 +68,9 @@ void InitHelp()
 		if (fgets(linebuf, 79, fp) == NULL)
 			break;
 
-		if (linebuf[strlen(linebuf)-1] == '\n')
+		while (linebuf[0] != 0 &&
+		       (linebuf[strlen(linebuf)-1] == '\n' ||
+		        linebuf[strlen(linebuf)-1] == '\r'))
 			linebuf[strlen(linebuf)-1] = 0;
 			
 		if (linebuf[0] == '\'') {

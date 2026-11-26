@@ -43,7 +43,7 @@
 #define PLAYERW 16
 #define PLAYERH 24
 
-#define MERITOUS_VERSION "v 1.1"
+#define MERITOUS_VERSION "v 1.2"
 int RECORDING = 0;
 int PLAYBACK = 0;
 
@@ -2646,7 +2646,9 @@ void DrawArtifacts()
 
 void Swap(int *a, int *b)
 {
-	*a ^= *b ^= *a ^= *b;
+	int t = *a;
+	*a = *b;
+	*b = t;
 }
 
 void ThinLine(SDL_Surface *scr, int x1, int y1, int x2, int y2, Uint8 col)
