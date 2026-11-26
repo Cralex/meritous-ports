@@ -472,7 +472,7 @@ int main(int argc, char **argv)
 
 	screen = SDL_SetVideoMode(SCREEN_W, SCREEN_H, 8, SDL_SWSURFACE | (SDL_FULLSCREEN * fullscreen));
 
-	const char* icon_filename = "dat/d/icon_bitmask.dat";
+	const char* icon_filename = "dat/d/iconmask.dat";
 	wm_mask_file = fopen(icon_filename, "rb");
 	if (wm_mask_file == NULL) {
 		perror (icon_filename);
@@ -770,7 +770,7 @@ int DungeonPlay(char *fname)
 	if (game_load) {
 		first_game = 0;
 		ReadPlayerData();
-		//Paint(rooms[0].x+1, rooms[0].y+1, rooms[0].w-2, rooms[0].h-2, "dat/d/fbossroom.loc");
+		//Paint(rooms[0].x+1, rooms[0].y+1, rooms[0].w-2, rooms[0].h-2, "dat/d/fbossrm.loc");
 	} else {
 		player_x = map.w * 32 / 2 - PLAYERW/2;
 		player_y = map.h * 32 / 2 - PLAYERH/2;
@@ -2605,7 +2605,7 @@ void DrawArtifacts()
 	SDL_Rect from, to;
 
 	if (artifact_spr == NULL) {
-		artifact_spr = IMG_Load("dat/i/artifacts.png");
+		artifact_spr = IMG_Load("dat/i/artifact.png");
 		SDL_SetColorKey(artifact_spr, SDL_SRCCOLORKEY | SDL_RLEACCEL, 0);
 	}
 

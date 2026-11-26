@@ -1,0 +1,102 @@
+#
+#   Makefile.dos - cross-compile Meritous for MS-DOS with DJGPP.
+#
+#   make -f Makefile.dos            builds build-dos/meritous/ (game + data)
+#   make -f Makefile.dos zip        also packs build-dos/meritous-dos.zip
+#   make -f Makefile.dos clean
+#
+#   Needs a DJGPP cross-compiler (i586-pc-msdosdjgpp-gcc) on PATH, or set
+#   DJGPP_PREFIX to its bin directory plus prefix, for example
+#   make -f Makefile.dos DJGPP_PREFIX=~/opt/djgpp/bin/i586-pc-msdosdjgpp-
+#   See dos/README.md.
+#
+DJGPP_PREFIX ?= i586-pc-msdosdjgpp-
+CC      = $(DJGPP_PREFIX)gcc
+AR      = $(DJGPP_PREFIX)ar
+STRIP   = $(DJGPP_PREFIX)strip
+# exe2coff lives next to the cross tools (i586-pc-msdosdjgpp/bin).
+EXE2COFF ?= $(firstword $(wildcard $(dir $(shell command -v $(CC)))../i586-pc-msdosdjgpp/bin/exe2coff) exe2coff)
+
+B       = build-dos
+DIST    = $(B)/meritous
+TP      = dos/third_party
+
+CFLAGS_COMMON = -O2 -march=i586 -ffast-math -fno-strict-aliasing
+CFLAGS_GAME   = $(CFLAGS_COMMON) -Wall -Wno-unused-variable -Wno-unused-but-set-variable \
+                -Idos/shim -I$(TP)/zlib
+CFLAGS_SHIM   = $(CFLAGS_COMMON) -Wall -Wno-unused-function -Idos/shim -I$(TP)/stb \
+                -I$(TP)/libxmp-lite/include/libxmp-lite -DLIBXMP_STATIC
+CFLAGS_XMP    = $(CFLAGS_COMMON) -DLIBXMP_CORE_PLAYER -DLIBXMP_CORE_DISABLE_IT \
+                -DLIBXMP_STATIC -DHAVE_FNMATCH -DHAVE_MKSTEMP -DHAVE_UMASK \
+                -I$(TP)/libxmp-lite/include/libxmp-lite -I$(TP)/libxmp-lite/src
+CFLAGS_ZLIB   = $(CFLAGS_COMMON) -DHAVE_UNISTD_H
+
+GAME_SRC = levelblit mapgen demon gamemap tiles save help audio boss ending gamepad
+SHIM_SRC = dos_sys dos_video dos_audio dos_image dos_test
+XMP_SRC  = virtual format period player read_event misc dataio lfo scan control \
+           filter effects flow mixer mix_all load_helpers load filetype hio smix \
+           memio rng loaders/common loaders/sample loaders/xm_load \
+           loaders/mod_load loaders/s3m_load
+ZLIB_SRC = adler32 crc32 deflate inflate inffast inftrees trees zutil \
+           gzlib gzread gzwrite gzclose
+
+GAME_OBJ = $(addprefix $(B)/game/,$(addsuffix .o,$(GAME_SRC)))
+SHIM_OBJ = $(addprefix $(B)/shim/,$(addsuffix .o,$(SHIM_SRC)))
+XMP_OBJ  = $(addprefix $(B)/xmp/,$(addsuffix .o,$(XMP_SRC)))
+ZLIB_OBJ = $(addprefix $(B)/zlib/,$(addsuffix .o,$(ZLIB_SRC)))
+
+.PHONY: all zip clean
+all: $(DIST)/MERITOUS.EXE $(DIST)/.data
+
+$(B)/game/%.o: src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_GAME) -c -o $@ $<
+
+$(B)/shim/%.o: dos/shim/%.c dos/shim/SDL.h dos/shim/SDL_mixer.h dos/shim/dos_internal.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_SHIM) -c -o $@ $<
+
+$(B)/xmp/%.o: $(TP)/libxmp-lite/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_XMP) -c -o $@ $<
+
+$(B)/zlib/%.o: $(TP)/zlib/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_ZLIB) -c -o $@ $<
+
+$(B)/libxmp.a: $(XMP_OBJ)
+	rm -f $@; $(AR) rcs $@ $^
+
+$(B)/libz.a: $(ZLIB_OBJ)
+	rm -f $@; $(AR) rcs $@ $^
+
+# Link, then swap the default stub for CWSDSTUB so the CWSDPMI DPMI host is
+# built into the executable and no separate CWSDPMI.EXE is needed.
+$(B)/meritous.exe: $(GAME_OBJ) $(SHIM_OBJ) $(B)/libxmp.a $(B)/libz.a
+	$(CC) -o $@ $(GAME_OBJ) $(SHIM_OBJ) $(B)/libxmp.a $(B)/libz.a -lm
+	$(STRIP) $@
+
+$(DIST)/MERITOUS.EXE: $(B)/meritous.exe $(TP)/cwsdpmi/CWSDSTUB.EXE
+	@mkdir -p $(DIST)
+	cp $(B)/meritous.exe $(B)/meritous.tmp.exe
+	$(EXE2COFF) $(B)/meritous.tmp.exe
+	cat $(TP)/cwsdpmi/CWSDSTUB.EXE $(B)/meritous.tmp > $@
+	rm -f $(B)/meritous.tmp $(B)/meritous.tmp.exe
+
+$(DIST)/.data: $(shell find dat -type f) readme.txt gpl.txt dos/README.md \
+               dos/MERITOUS.TXT $(TP)/cwsdpmi/cwsdpmi.doc
+	@mkdir -p $(DIST)
+	rm -rf $(DIST)/DAT
+	cp -R dat $(DIST)/DAT
+	cp dos/MERITOUS.TXT $(DIST)/MERITOUS.TXT
+	cp readme.txt $(DIST)/README.TXT
+	cp gpl.txt $(DIST)/COPYING.TXT
+	cp $(TP)/cwsdpmi/cwsdpmi.doc $(DIST)/CWSDPMI.DOC
+	touch $@
+
+zip: all
+	cd $(B) && rm -f meritous-dos.zip && zip -qr meritous-dos.zip meritous \
+		-x 'meritous/.data' -x '*/SAVEFILE.SAV' -x '*/MERITOUS.LOG' -x '*/SHOT*.BMP'
+
+clean:
+	rm -rf $(B)

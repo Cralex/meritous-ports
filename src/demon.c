@@ -824,7 +824,7 @@ void InitEnemySprites()
 	inrange = IMG_Load("dat/i/inrange.png");
 	SDL_SetColorKey(inrange, SDL_SRCCOLORKEY | SDL_RLEACCEL, 255);
 
-	invis_enemy = IMG_Load("dat/i/hidden_monster.png");
+	invis_enemy = IMG_Load("dat/i/hidmonst.png");
 	SDL_SetColorKey(invis_enemy, SDL_SRCCOLORKEY | SDL_RLEACCEL, 255);
 }
 
@@ -1243,47 +1243,47 @@ void EnemySound(int t, int dist)
 	
 	switch (t) {
 		case 0:
-			SND_Pos("dat/a/mons0shot.wav", 48, dist);
+			SND_Pos("dat/a/m0shot.wav", 48, dist);
 			last_delay = 200;
 		break;
 		case 1:
-			SND_Pos("dat/a/mons1shot.wav", 112, dist);
+			SND_Pos("dat/a/m1shot.wav", 112, dist);
 			last_delay = 500;
 		break;
 		case 2:
-			SND_Pos("dat/a/mons2shot.wav", 110, dist);
+			SND_Pos("dat/a/m2shot.wav", 110, dist);
 			last_delay = 1000;
 		break;
 		case 3:
-			SND_Pos("dat/a/mons3shot.wav", 110, dist);
+			SND_Pos("dat/a/m3shot.wav", 110, dist);
 			last_delay = 500;
 		break;
 		case 4:
-			SND_Pos("dat/a/mons4shot.wav", 110, dist);
+			SND_Pos("dat/a/m4shot.wav", 110, dist);
 			last_delay = 900;
 		break;
 		case 5:
-			SND_Pos("dat/a/mons5shot.wav", 80, dist);
+			SND_Pos("dat/a/m5shot.wav", 80, dist);
 			last_delay = 60;
 		break;
 		case 6:
-			SND_Pos("dat/a/mons6shot.wav", 110, dist);
+			SND_Pos("dat/a/m6shot.wav", 110, dist);
 			last_delay = 1000;
 		break;
 		case 7:
-			SND_Pos("dat/a/mons7shot.wav", 110, dist);
+			SND_Pos("dat/a/m7shot.wav", 110, dist);
 			last_delay = 600;
 		break;
 		case 8:
-			SND_Pos("dat/a/mons8shot.wav", 110, dist);
+			SND_Pos("dat/a/m8shot.wav", 110, dist);
 			last_delay = 700;
 		break;
 		case 9:
-			SND_Pos("dat/a/mons9shot.wav", 110, dist);
+			SND_Pos("dat/a/m9shot.wav", 110, dist);
 			last_delay = 242;
 		break;
 		case 10:
-			SND_Pos("dat/a/mons10shot.wav", 110, dist);
+			SND_Pos("dat/a/m10shot.wav", 110, dist);
 			last_delay = 250;
 		break;
 		
@@ -1670,7 +1670,7 @@ void MoveBullet(struct bullet *e)
 								
 								if (PlayerDist(fx, fy) < 4 - (2 * artifacts[5])) {
 									player_dying = 1;
-									SND_Pos("dat/a/playerhurt.wav", 128, 0);
+									SND_Pos("dat/a/plyrhurt.wav", 128, 0);
 									e->dying = 1;
 									break;
 								}
@@ -1710,7 +1710,7 @@ void MoveBullet(struct bullet *e)
 								c_shield_hit_sound = SDL_GetTicks();
 								
 								if ((c_shield_hit_sound - 150) > last_shield_hit_sound) {
-									SND_Pos("dat/a/shieldhit.wav", 50, 0);
+									SND_Pos("dat/a/shldhit.wav", 50, 0);
 									last_shield_hit_sound = c_shield_hit_sound;
 								}
 								while (PlayerDist(e->x, e->y) < 30) {
@@ -1725,7 +1725,7 @@ void MoveBullet(struct bullet *e)
 			if (e->dying == 0) {
 				if (pdist < 6 - (2 * artifacts[5])) {
 					if (player_dying == 0) {
-						SND_Pos("dat/a/playerhurt.wav", 128, 0);
+						SND_Pos("dat/a/plyrhurt.wav", 128, 0);
 						player_dying = 1;
 					}
 				}
@@ -1816,7 +1816,7 @@ void DrawEnemy(struct enemy *e, SDL_Surface *scr)
 	
 	if (e->teleport_v < 24) {
 		if (teleflash == NULL) {
-			teleflash = IMG_Load("dat/i/teleflash.png");
+			teleflash = IMG_Load("dat/i/teleflsh.png");
 			SDL_SetColorKey(teleflash, SDL_SRCCOLORKEY | SDL_RLEACCEL, 0);
 		}
 

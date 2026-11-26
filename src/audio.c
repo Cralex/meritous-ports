@@ -36,7 +36,7 @@ char *tracks[13] = {"dat/m/ICEFRONT.S3M",
 					"dat/m/cave.xm",
 					"dat/m/cave06.s3m",
 					"dat/m/Wood.s3m",
-					"dat/m/iller_knarkloader_final.xm",
+					"dat/m/knarkldr.xm",
 					"dat/m/fear2.mod",
 					"dat/m/Cv_boss.mod",
 					"dat/m/Fr_boss.mod",
@@ -87,7 +87,7 @@ void CircuitHum()
 				Mix_HaltChannel(0);
 				Mix_FreeChunk(c_sample[0]);
 			}
-			c_sample[0] = Mix_LoadWAV("dat/a/circuitcharge.wav");
+			c_sample[0] = Mix_LoadWAV("dat/a/circchrg.wav");
 			Mix_PlayChannel(0, c_sample[0], -1);
 			hum_play = 1;
 		}
@@ -99,7 +99,7 @@ void CircuitHum()
 				Mix_HaltChannel(0);
 				Mix_FreeChunk(c_sample[0]);
 			}
-			c_sample[0] = Mix_LoadWAV("dat/a/circuitrecover.wav");
+			c_sample[0] = Mix_LoadWAV("dat/a/circrcvr.wav");
 			Mix_PlayChannel(0, c_sample[0], -1);
 			hum_play = 2;
 		}
@@ -236,6 +236,6 @@ void SND_Pos(char *filename, int vol, int dist)
 
 void SND_CircuitRelease(int str)
 {
-	SND_Play("dat/a/circuitrelease.wav", sqrt(str * 2 + (str * 5300 / circuit_size) + (str > 100 ? 5300 : str*53)));
+	SND_Play("dat/a/circrels.wav", sqrt(str * 2 + (str * 5300 / circuit_size) + (str > 100 ? 5300 : str*53)));
 }
 

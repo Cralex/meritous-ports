@@ -658,7 +658,7 @@ void DrawCircuitFlash(int t, int method)
 	SDL_Rect from;
 	
 	if (circ == NULL) {
-		circ = IMG_Load("dat/i/circuits_1.png");
+		circ = IMG_Load("dat/i/circuit1.png");
 	}
 	
 	if (t == 0) {

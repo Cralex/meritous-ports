@@ -1,0 +1,77 @@
+MERITOUS for DOS
+================
+
+This is a DOS port of Meritous by Lancer-X/ASCEAI.  README.TXT has the
+original game instructions and controls.
+
+
+RUNNING
+-------
+
+Type MERITOUS in this directory.  The game must be started from its own
+directory, because it loads its data from the DAT subdirectory.
+
+The DOS memory manager CWSDPMI is built into MERITOUS.EXE, so no separate
+DPMI program is needed.
+
+
+REQUIREMENTS
+------------
+
+- A Pentium-class PC.  The game draws a full 640x480 screen 30 times a
+  second, so slow machines will run it below full speed.
+- At least 12 MB of memory (16 MB recommended).
+- A VESA video card that supports 640x480 in 256 colours.  On older cards,
+  load a VESA driver such as UniVBE first.
+- For sound: a Sound Blaster 16 (16-bit stereo) or a Sound Blaster 2.0/Pro
+  (8-bit mono), set up with the usual BLASTER variable, for example
+      SET BLASTER=A220 I5 D1 H5 T6
+  Without BLASTER the game runs silently.
+
+
+DOSBOX
+------
+
+The default settings of DOSBox and DOSBox-X work: the default CPU
+setting ("cycles=auto") runs the game at full speed, and the default
+16 MB of memory is enough.  If you have lowered the cycles, set them
+back to "auto" or "max" in the [cpu] section of the configuration file.
+
+Mount this directory and run the game:
+
+    MOUNT C path\to\meritous
+    C:
+    MERITOUS
+
+
+CONTROLS
+--------
+
+Arrow keys or numpad   move (W A S D also work)
+Space                  charge the PSI circuit
+Enter                  activate, read dialogue
+Tab                    map
+H                      help
+P                      pause
+Esc                    quit
+
+Joysticks are not supported in the DOS version.
+
+
+SAVED GAMES AND MESSAGES
+------------------------
+
+The game saves to SAVEFILE.SAV in this directory.  If something goes
+wrong, the game's error messages are written to MERITOUS.LOG and shown
+when it exits.
+
+
+LICENCES
+--------
+
+Meritous is free software under the GNU GPL version 3 (COPYING.TXT).
+The DOS version also contains:
+- libxmp-lite (MIT licence) for the music,
+- stb_image (public domain) for loading images,
+- zlib (zlib licence) for saved games,
+- CWSDPMI r7 by Charles W Sandmann (CWSDPMI.DOC).

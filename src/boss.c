@@ -468,7 +468,7 @@ void Curse()
 	// Turn the start room into a boss room, and clear it
 
 	rooms[0].room_type = 2;
-	Paint(rooms[0].x+1, rooms[0].y+1, rooms[0].w-2, rooms[0].h-2, "dat/d/fbossroom.loc");
+	Paint(rooms[0].x+1, rooms[0].y+1, rooms[0].w-2, rooms[0].h-2, "dat/d/fbossrm.loc");
 
 	// Lock all unvisited rooms off
 
@@ -597,7 +597,7 @@ void DrawBossHP(int bar_length)
 	to.y = 29;
 
 	if (boss_hp_icon == NULL) {
-		boss_hp_icon = IMG_Load("dat/i/boss_icon.png");
+		boss_hp_icon = IMG_Load("dat/i/bossicon.png");
 	}
 	SDL_BlitSurface(boss_hp_icon, NULL, screen, &to);
 	DrawRect(16, 28, 624, 17, 0);
@@ -1643,7 +1643,7 @@ void BC_BossDying()
 					} else {
 						if (endpics[0] == NULL) {
 							if (training) {
-								endpics[0] = IMG_Load("dat/i/wuss_ending.png");
+								endpics[0] = IMG_Load("dat/i/wussend.png");
 							} 
 						}
 
