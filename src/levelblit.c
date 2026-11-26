@@ -37,6 +37,8 @@
 #include "audio.h"
 #include "boss.h"
 #include "ending.h"
+#include "savedelta.h"
+#include "keynames.h"
 
 #define PLAYERW 16
 #define PLAYERH 24
@@ -586,6 +588,15 @@ int main(int argc, char **argv)
 					}
 				}
 
+#ifdef MERITOUS_DREAMCAST_BUTTONS
+				/* Start (Escape) chooses the option, as on a console; there
+				 * is nothing to quit to. */
+				if (voluntary_exit) {
+					voluntary_exit = 0;
+					game_paused = 0;
+					on_title = 0;
+				}
+#endif
 				if (voluntary_exit) {
 					executable_running = 0;
 					on_title = 0;
@@ -689,6 +700,9 @@ void LoadingScreen(int part, float progress)
 
 void SavingScreen(int part, float progress)
 {
+#ifdef MERITOUS_COMPACT_SAVE
+	if (sd_capturing()) return;   /* remembering a new dungeon is not saving */
+#endif
 	ProgressBarScreen(part, progress, "Saving... please wait", 4.0);
 	ClearInput();
 }
@@ -762,8 +776,15 @@ int DungeonPlay(char *fname)
 		LoadGame(fname);
 	}
 
+#ifdef MERITOUS_COMPACT_SAVE
+	/* Compact saves regenerate the dungeon from its seed (savedelta.c). */
+	if (!game_load) sd_new_game();
+#endif
 	RandomGenerateMap();
 	InitEnemies();
+#ifdef MERITOUS_COMPACT_SAVE
+	if (!game_load) sd_capture_baseline();
+#endif
 	InitBossVars();
 
 	PlayerDefaultStats();
@@ -1032,8 +1053,8 @@ int DungeonPlay(char *fname)
 			DrawMeter(434, 19, circuit_recoverrate);
 
 		} else {
-			draw_text(80, 11-6, "Use the movement keys to locate a checkpoint. Press ENTER to", 240);
-			draw_text(52, 11+6, "teleport to this checkpoint. Press ESCAPE or TAB once you are done.", 240);
+			draw_text((640 - strlen(TXT_TELEPORT_1) * 8) / 2, 11-6, TXT_TELEPORT_1, 240);
+			draw_text((640 - strlen(TXT_TELEPORT_2) * 8) / 2, 11+6, TXT_TELEPORT_2, 240);
 		}
 
 		if (!training) {
@@ -1128,7 +1149,7 @@ int DungeonPlay(char *fname)
 			DrawRect(152, 200, 336, 80, 128);
 			DrawRect(160, 208, 320, 64, 64);
 			draw_text((640 - 30 * 8) / 2, (480 - 8) / 2 - 4, "Are you sure you want to quit?", 255);
-			draw_text((640 - 23 * 8) / 2, (480 - 8) / 2 + 4, "Press enter to confirm.", 255);
+			draw_text((640 - strlen(TXT_CONFIRM) * 8) / 2, (480 - 8) / 2 + 4, TXT_CONFIRM, 255);
 		}
 
 		VideoUpdate();
@@ -2462,41 +2483,41 @@ void SpecialTile(int x, int y)
 			if (checkpoints_found <= 1) {
 				sprintf(message, "This is a checkpoint. You will return here when you die.");
 			} else {
-				sprintf(message, "Press ENTER to teleport between checkpoints.");
+				sprintf(message, "Press " KEY_ACTIVATE " to teleport between checkpoints.");
 			}
 			break;
 		case 26:
-			sprintf(message, "Press ENTER to open the storage chest");
+			sprintf(message, "Press " KEY_ACTIVATE " to open the storage chest");
 			break;
 		case 28:
 			if (player_shield >= 25) {
 				sprintf(message, "Your shield is already at full efficiency");
 			} else {
-				sprintf(message, "Press ENTER to upgrade shields (%d crystals)", UpgradePrice(0));
+				sprintf(message, "Press " KEY_ACTIVATE " to upgrade shields (%d crystals)", UpgradePrice(0));
 			}
 			break;
 		case 29:
 			if (circuit_fillrate >= 25) {
 				sprintf(message, "Your circuit charge rate is already at its highest");
 			} else {
-				sprintf(message, "Press ENTER to upgrade circuit charge (%d crystals)", UpgradePrice(1));
+				sprintf(message, "Press " KEY_ACTIVATE " to upgrade circuit charge (%d crystals)", UpgradePrice(1));
 			}
 			break;
 		case 30:
 			if (circuit_recoverrate >= 25) {
 				sprintf(message, "Your circuit refill rate is already at its highest");
 			} else {
-				sprintf(message, "Press ENTER to upgrade circuit refill (%d crystals)", UpgradePrice(2));
+				sprintf(message, "Press " KEY_ACTIVATE " to upgrade circuit refill (%d crystals)", UpgradePrice(2));
 			}
 			break;
 		case 31:
-			sprintf(message, "Press ENTER to record your progress");
+			sprintf(message, "Press " KEY_ACTIVATE " to record your progress");
 			break;
 		case 32:
 			if (total_gems == 0) {
 				sprintf(message, "This is a crystal device. It isn't working at the moment.");
 			} else {
-				sprintf(message, "Press ENTER to activate the crystal device");
+				sprintf(message, "Press " KEY_ACTIVATE " to activate the crystal device");
 			}
 			break;
 		case 42:
@@ -2514,7 +2535,7 @@ void SpecialTile(int x, int y)
 		default:
 			if (first_game) {
 				if (otext < 60) {
-					sprintf(message, "Press H to read the help file");
+					sprintf(message, "Press " KEY_HELP " to read the help file");
 					otext++;
 				}
 			}

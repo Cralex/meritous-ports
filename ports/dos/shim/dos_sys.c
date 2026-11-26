@@ -1,8 +1,7 @@
 /*
  * dos_sys.c - DOS system layer for Meritous: startup flags, keyboard
- * interrupt handler, SDL events, timing, joystick stubs and shutdown.
+ * interrupt handler, timing, test hooks and shutdown.
  */
-#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,7 +13,9 @@
 #include <pc.h>
 
 #include "SDL.h"
-#include "dos_internal.h"
+#include "SDL_mixer.h"
+#include "port.h"
+#include "dos.h"
 
 /* Lock all program memory so the interrupt handlers (keyboard, Sound Blaster)
  * can never touch a page that is not present. */
@@ -25,29 +26,9 @@ unsigned _stklen = 4 * 1024 * 1024;
 
 #define LOG_FILE "MERITOUS.LOG"
 
-static char error_buf[256] = "";
 static int sys_started = 0;
 static int shut_down = 0;
 static int log_active = 0;
-
-void dos_set_error(const char *fmt, ...)
-{
-	va_list ap;
-	va_start(ap, fmt);
-	vsnprintf(error_buf, sizeof(error_buf), fmt, ap);
-	va_end(ap);
-}
-
-char *SDL_GetError(void)
-{
-	return error_buf;
-}
-
-int SDL_Init(Uint32 flags)
-{
-	(void)flags;
-	return 0;
-}
 
 /* ------------------------------------------------------------------ */
 /* Keyboard: an INT 9 handler queues raw scancodes; SDL_PollEvent turns
@@ -134,19 +115,9 @@ static SDLKey translate_key(int extended, int code)
 	return (SDLKey)key_map[code & 0x7F];
 }
 
-#define EVQ 64
-static SDL_Event ev_queue[EVQ];
-static int ev_head = 0, ev_count = 0;
 static unsigned char key_down[2][128];
 
-static void push_event(const SDL_Event *e)
-{
-	if (ev_count == EVQ) return;
-	ev_queue[(ev_head + ev_count) % EVQ] = *e;
-	ev_count++;
-}
-
-static void process_scancodes(void)
+void port_input_poll(void)
 {
 	static int extended = 0;
 	static int skip = 0;
@@ -155,7 +126,6 @@ static void process_scancodes(void)
 		unsigned char sc = kb_ring[kb_tail % KB_RING];
 		int code, release;
 		SDLKey sym;
-		SDL_Event e;
 
 		kb_tail++;
 		if (skip > 0) { skip--; continue; }
@@ -175,32 +145,8 @@ static void process_scancodes(void)
 			key_down[extended][code] = 1;
 		}
 		extended = 0;
-		if (sym == SDLK_UNKNOWN) continue;
-
-		memset(&e, 0, sizeof(e));
-		e.type = release ? SDL_KEYUP : SDL_KEYDOWN;
-		e.key.type = e.type;
-		e.key.state = release ? 0 : 1;
-		e.key.keysym.scancode = code;
-		e.key.keysym.sym = sym;
-		push_event(&e);
+		port_push_key(sym, !release);
 	}
-}
-
-int SDL_PollEvent(SDL_Event *event)
-{
-	SDL_Event scripted;
-
-	dos_audio_pump();
-	process_scancodes();
-	if (dos_test_poll(&scripted)) push_event(&scripted);
-	if (ev_count == 0) return 0;
-	if (event != NULL) {
-		*event = ev_queue[ev_head];
-		ev_head = (ev_head + 1) % EVQ;
-		ev_count--;
-	}
-	return 1;
 }
 
 /* ------------------------------------------------------------------ */
@@ -221,37 +167,43 @@ Uint32 SDL_GetTicks(void)
 
 /* Busy-waits: __dpmi_yield() would release the CPU, but DOSBox then sleeps
  * until the next 18.2 Hz timer tick, which caps the game at 18 fps. */
-void dos_idle(void)
-{
-	dos_audio_pump();
-}
-
 void SDL_Delay(Uint32 ms)
 {
 	Uint32 until = SDL_GetTicks() + ms;
 	while ((Sint32)(until - SDL_GetTicks()) > 0) {
-		dos_idle();
+		port_audio_pump();
 	}
 }
 
 /* ------------------------------------------------------------------ */
-/* Joystick: none on DOS. */
+/* Test hooks */
 
-int SDL_NumJoysticks(void) { return 0; }
-const char *SDL_JoystickName(int index) { (void)index; return NULL; }
-SDL_Joystick *SDL_JoystickOpen(int index)
+const char *port_test_script(void)
 {
-	(void)index;
-	dos_set_error("No joystick support on DOS");
-	return NULL;
+	return getenv("MERITOUS_SCRIPT");
 }
-int SDL_JoystickNumAxes(SDL_Joystick *j) { (void)j; return 0; }
-int SDL_JoystickNumButtons(SDL_Joystick *j) { (void)j; return 0; }
-int SDL_JoystickNumBalls(SDL_Joystick *j) { (void)j; return 0; }
-int SDL_JoystickNumHats(SDL_Joystick *j) { (void)j; return 0; }
-void SDL_JoystickUpdate(void) { }
-Sint16 SDL_JoystickGetAxis(SDL_Joystick *j, int a) { (void)j; (void)a; return 0; }
-Uint8 SDL_JoystickGetButton(SDL_Joystick *j, int b) { (void)j; (void)b; return 0; }
+
+/* 'r': log the measured refresh rate and the CRTC registers. */
+void port_test_command(char cmd, int arg)
+{
+	int i, reg[0x19];
+	uclock_t t0, t1;
+
+	(void)arg;
+	if (cmd != 'r') return;
+	for (i = 0; i < 0x19; i++) { outportb(0x3D4, i); reg[i] = inportb(0x3D5); }
+	while (inportb(0x3DA) & 8) ;
+	while (!(inportb(0x3DA) & 8)) ;
+	t0 = uclock();
+	for (i = 0; i < 100; i++) {
+		while (inportb(0x3DA) & 8) ;
+		while (!(inportb(0x3DA) & 8)) ;
+	}
+	t1 = uclock();
+	fprintf(stderr, "refresh %.2f Hz, misc %02X, crtc:", 100.0 * UCLOCKS_PER_SEC / (t1 - t0), inportb(0x3CC));
+	for (i = 0; i < 0x19; i++) fprintf(stderr, " %02X", reg[i]);
+	fprintf(stderr, "\n");
+}
 
 /* ------------------------------------------------------------------ */
 /* Startup / shutdown */
@@ -318,7 +270,7 @@ void dos_shutdown(void)
 	if (shut_down) return;
 	shut_down = 1;
 
-	dos_audio_shutdown();
+	Mix_CloseAudio();
 	kb_uninstall();
 	dos_video_shutdown();
 	log_finish();

@@ -1,10 +1,10 @@
 /*
- * SDL_mixer.h - minimal SDL_mixer 1.2 compatible API for the DOS port of
- * Meritous.  Output goes to a Sound Blaster (from the BLASTER variable);
- * music modules are played with libxmp-lite.
+ * SDL_mixer.h - minimal SDL_mixer 1.2 compatible API for the ports of
+ * Meritous.  Sound effects are mixed in software and music modules are
+ * played with libxmp-lite (ports/common/shim/mixer.c).
  */
-#ifndef MERITOUS_DOS_SDL_MIXER_H
-#define MERITOUS_DOS_SDL_MIXER_H
+#ifndef MERITOUS_PORT_SDL_MIXER_H
+#define MERITOUS_PORT_SDL_MIXER_H
 
 #include "SDL.h"
 

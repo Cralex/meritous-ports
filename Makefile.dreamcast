@@ -1,0 +1,132 @@
+#
+#   Makefile.dreamcast - build Meritous for the Sega Dreamcast with KallistiOS.
+#
+#   make -f Makefile.dreamcast          builds build-dc/meritous.cdi (a disc image)
+#   make -f Makefile.dreamcast elf      builds only build-dc/meritous.elf
+#   make -f Makefile.dreamcast clean
+#
+#   Run it in a KallistiOS environment (environ.sh sourced), or use
+#   ports/dreamcast/build.sh, which runs it in the kazade/dreamcast-sdk
+#   Docker image.  See ports/dreamcast/README.md.
+#
+ifeq ($(KOS_BASE),)
+$(error KOS_BASE is not set: source KallistiOS's environ.sh, or use ports/dreamcast/build.sh)
+endif
+
+CC       = $(KOS_CC)
+AR       = $(KOS_AR)
+KOSCC    = $(KOS_BASE)/utils/build_wrappers/kos-cc
+MKDCDISC ?= mkdcdisc
+
+B   = build-dc
+C   = ports/common
+DC  = ports/dreamcast
+TP  = $(C)/third_party
+
+# KOS_CFLAGS already has -O2 and the SH-4 options.
+# gnu17: the game declares functions as f() and calls them with arguments,
+# which C23 (GCC 15's default) rejects.
+CFLAGS_BASE = $(KOS_CFLAGS) -std=gnu17 -fno-strict-aliasing
+# MERITOUS_COMPACT_SAVE: saves small enough for a VMU (src/savedelta.c).
+# MERITOUS_DREAMCAST_BUTTONS: prompts name the controller's buttons (src/keynames.h).
+CFLAGS_GAME = $(CFLAGS_BASE) -Wno-unused-variable -Wno-unused-but-set-variable \
+              -I$(C)/shim -I$(TP)/zlib -include $(DC)/shim/dc_compat.h \
+              -DMERITOUS_COMPACT_SAVE -DMERITOUS_DREAMCAST_BUTTONS
+CFLAGS_SHIM = $(CFLAGS_BASE) -Wno-unused-function -I$(C)/shim -I$(DC)/shim -I$(TP)/stb -Isrc \
+              -I$(TP)/zlib -I$(TP)/libxmp-lite/include/libxmp-lite -DLIBXMP_STATIC -DMERITOUS_COMPACT_SAVE
+CFLAGS_XMP  = $(CFLAGS_BASE) -w -DLIBXMP_CORE_PLAYER -DLIBXMP_CORE_DISABLE_IT \
+              -DLIBXMP_STATIC -I$(TP)/libxmp-lite/include/libxmp-lite -I$(TP)/libxmp-lite/src
+CFLAGS_ZLIB = $(CFLAGS_BASE) -w -DHAVE_UNISTD_H
+
+GAME_SRC   = levelblit mapgen demon gamemap tiles save savedelta help audio boss ending gamepad
+COMMON_SRC = events surface mixer image test
+SHIM_SRC   = dc_sys dc_video dc_audio dc_save
+XMP_SRC    = virtual format period player read_event misc dataio lfo scan control \
+             filter effects flow mixer mix_all load_helpers load filetype hio smix \
+             memio rng loaders/common loaders/sample loaders/xm_load \
+             loaders/mod_load loaders/s3m_load
+ZLIB_SRC   = adler32 compress crc32 deflate inflate inffast inftrees trees zutil \
+             gzlib gzread gzwrite gzclose
+
+GAME_OBJ = $(addprefix $(B)/game/,$(addsuffix .o,$(GAME_SRC)))
+SHIM_OBJ = $(addprefix $(B)/shim/,$(addsuffix .o,$(SHIM_SRC))) \
+           $(addprefix $(B)/common/,$(addsuffix .o,$(COMMON_SRC)))
+XMP_OBJ  = $(addprefix $(B)/xmp/,$(addsuffix .o,$(XMP_SRC)))
+ZLIB_OBJ = $(addprefix $(B)/zlib/,$(addsuffix .o,$(ZLIB_SRC)))
+SHIM_HDR = $(wildcard $(C)/shim/*.h) $(wildcard $(DC)/shim/*.h)
+
+# Disc label fields (IP.BIN).  Peripherals E000F10: standard controller
+# buttons and analog stick, VGA box supported, no Windows CE.
+# -N: no padding.  mkdcdisc normally pads the data track out to the edge
+# of a CD (740 MB) so files sit on the faster outer tracks; the game's 3 MB
+# of data does not need that, and the image stays small.
+# -s: a fixed serial.  The default is "IND-" plus a hash of the program, so
+# it changed with every build, and emulators that keep a VMU per serial
+# (Flycast) started each build with an empty one.  Test discs get a serial
+# of their own, so scripted runs never touch the player's saves.
+DISC_TITLE = Meritous
+DISC_SERIAL = MERITOUS
+TEST_SERIAL = MERITTEST
+DISC_FLAGS = -N -n "$(DISC_TITLE)" -a "Lancer-X/ASCEAI" -H E000F10
+
+.PHONY: all elf clean test-disc
+all: $(B)/meritous.cdi
+elf: $(B)/meritous.elf
+
+# The game's main() becomes meritous_main(), run by dc_sys.c in a thread
+# with a large stack.
+$(B)/game/levelblit.o: src/levelblit.c $(DC)/shim/dc_compat.h src/savedelta.h src/keynames.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_GAME) -Dmain=meritous_main -c -o $@ $<
+
+$(B)/game/%.o: src/%.c $(DC)/shim/dc_compat.h src/savedelta.h src/keynames.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_GAME) -c -o $@ $<
+
+$(B)/shim/%.o: $(DC)/shim/%.c $(SHIM_HDR)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_SHIM) -c -o $@ $<
+
+$(B)/common/%.o: $(C)/shim/%.c $(SHIM_HDR)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_SHIM) -c -o $@ $<
+
+$(B)/xmp/%.o: $(TP)/libxmp-lite/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_XMP) -c -o $@ $<
+
+$(B)/zlib/%.o: $(TP)/zlib/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_ZLIB) -c -o $@ $<
+
+$(B)/libxmp.a: $(XMP_OBJ)
+	rm -f $@; $(AR) rcs $@ $^
+
+$(B)/libz.a: $(ZLIB_OBJ)
+	rm -f $@; $(AR) rcs $@ $^
+
+$(B)/meritous.elf: $(GAME_OBJ) $(SHIM_OBJ) $(B)/libxmp.a $(B)/libz.a
+	$(KOSCC) -o $@ $(GAME_OBJ) $(SHIM_OBJ) $(B)/libxmp.a $(B)/libz.a -lm
+
+# The disc's data: dat/, with the help file that names the controller's
+# buttons.
+$(B)/disc/.stamp: $(shell find dat -type f) $(DC)/helpfile.txt
+	rm -rf $(B)/disc
+	mkdir -p $(B)/disc
+	cp -R dat $(B)/disc/dat
+	cp $(DC)/helpfile.txt $(B)/disc/dat/d/helpfile.txt
+	touch $@
+
+$(B)/meritous.cdi: $(B)/meritous.elf $(B)/disc/.stamp
+	rm -f $@
+	$(MKDCDISC) -q -e $< -d $(B)/disc/dat $(DISC_FLAGS) -s $(DISC_SERIAL) -o $@
+
+# A disc that also runs a test script, put on it as TEST.TXT:
+#     make -f Makefile.dreamcast test-disc TEST_SCRIPT=path/to/TEST.TXT
+# (see ports/README.md, scripted testing).
+test-disc: $(B)/meritous.elf $(B)/disc/.stamp
+	rm -f $(B)/meritous-test.cdi
+	$(MKDCDISC) -q -e $< -d $(B)/disc/dat -f $(TEST_SCRIPT) $(DISC_FLAGS) -s $(TEST_SERIAL) -o $(B)/meritous-test.cdi
+
+clean:
+	rm -rf $(B)

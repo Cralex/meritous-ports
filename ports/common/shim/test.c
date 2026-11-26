@@ -1,24 +1,24 @@
 /*
- * dos_test.c - scripted input for testing the DOS port unattended.
+ * test.c - scripted input for testing the ports unattended.
  *
- * Set MERITOUS_SCRIPT to a text file; each line is
+ * The backend names the script (port_test_script: on DOS the file in the
+ * MERITOUS_SCRIPT variable).  Each line is
  *     <ms> d <key>      key down   (<key> is an SDL 1.2 key code, e.g. 13)
  *     <ms> u <key>      key up
  *     <ms> s            save the screen as SHOTnn.BMP (displayed palette)
  *     <ms> v            compare video memory with the frame, report to the log
- *     <ms> f            report the number of frames shown so far to the log
+ *     <ms> f            report the frames shown so far and their intervals
  *     <ms> q            exit the game
  * where <ms> is the time since start-up.  Lines must be in time order.
- * Without the variable this file does nothing.
+ * Other commands go to the backend (port_test_command).  Without a script
+ * this file does nothing.
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
-#include <pc.h>
 
 #include "SDL.h"
-#include "dos_internal.h"
+#include "port.h"
 
 static FILE *script = NULL;
 static int script_checked = 0;
@@ -42,10 +42,10 @@ static void read_line(void)
 }
 
 /* Returns 1 and fills *e when a scripted key event is due. */
-int dos_test_poll(SDL_Event *e)
+int port_test_poll(SDL_Event *e)
 {
 	if (!script_checked) {
-		const char *name = getenv("MERITOUS_SCRIPT");
+		const char *name = port_test_script();
 		script_checked = 1;
 		if (name) script = fopen(name, "r");
 		read_line();
@@ -64,34 +64,21 @@ int dos_test_poll(SDL_Event *e)
 		} else if (cmd == 's') {
 			char name[16];
 			sprintf(name, "SHOT%02d.BMP", shot_count++);
-			dos_save_displayed(name);
+			port_save_displayed(name);
 		} else if (cmd == 'v') {
-			fprintf(stderr, "video verify (%s): %ld bytes differ\n", dos_video_info(), dos_video_verify());
+			fprintf(stderr, "video verify (%s): %ld bytes differ\n", port_video_info(), port_video_verify());
 		} else if (cmd == 'f') {
 			int i;
-			fprintf(stderr, "frames: %lu at %lu ms; intervals:", dos_frames_shown, (unsigned long)SDL_GetTicks());
+			fprintf(stderr, "frames: %lu at %lu ms; intervals:", port_frames_shown, (unsigned long)SDL_GetTicks());
 			for (i = 0; i < 64; i++) {
-				if (dos_frame_hist[i]) fprintf(stderr, " %dms*%lu", i, dos_frame_hist[i]);
-				dos_frame_hist[i] = 0;
+				if (port_frame_hist[i]) fprintf(stderr, " %dms*%lu", i, port_frame_hist[i]);
+				port_frame_hist[i] = 0;
 			}
-			fprintf(stderr, "\n");
-		} else if (cmd == 'r') {
-			int i, reg[0x19];
-			uclock_t t0, t1;
-			for (i = 0; i < 0x19; i++) { outportb(0x3D4, i); reg[i] = inportb(0x3D5); }
-			while (inportb(0x3DA) & 8) ;
-			while (!(inportb(0x3DA) & 8)) ;
-			t0 = uclock();
-			for (i = 0; i < 100; i++) {
-				while (inportb(0x3DA) & 8) ;
-				while (!(inportb(0x3DA) & 8)) ;
-			}
-			t1 = uclock();
-			fprintf(stderr, "refresh %.2f Hz, misc %02X, crtc:", 100.0 * UCLOCKS_PER_SEC / (t1 - t0), inportb(0x3CC));
-			for (i = 0; i < 0x19; i++) fprintf(stderr, " %02X", reg[i]);
 			fprintf(stderr, "\n");
 		} else if (cmd == 'q') {
 			exit(0);
+		} else {
+			port_test_command(cmd, key);
 		}
 	}
 	return 0;

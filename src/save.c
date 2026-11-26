@@ -30,6 +30,7 @@
 #include "mapgen.h"
 #include "demon.h"
 #include "tiles.h"
+#include "savedelta.h"
 
 gzFile Filefp;
 int game_load = 0;
@@ -40,6 +41,11 @@ int fpos = 0;
 void FWChar(unsigned char i)
 {
 	unsigned char c;
+#ifdef MERITOUS_COMPACT_SAVE
+	/* Compact saves work on the plain bytes (savedelta.c). */
+	sd_putc(i);
+	return;
+#endif
 	c = i;
 	c ^= 0x55;
 	c ^= fpos & 0xFF;
@@ -51,6 +57,9 @@ void FWChar(unsigned char i)
 unsigned char FRChar()
 {
 	unsigned char c;
+#ifdef MERITOUS_COMPACT_SAVE
+	return (unsigned char)sd_getc();
+#endif
 	c = gzgetc(Filefp);
 	c ^= 0x55;
 	c ^= fpos & 0xFF;
@@ -123,13 +132,21 @@ void SaveGame(char *filename)
 	lchar = 0x7c;
 	fpos = 0;
 
+#ifdef MERITOUS_COMPACT_SAVE
+	sd_open_write();
+#else
 	Filefp = gzopen(filename, "wb9");
+#endif
 	FWChar(0x7C);
 	WriteMapData();
 	WriteCreatureData();
 	WritePlayerData();
 
+#ifdef MERITOUS_COMPACT_SAVE
+	sd_close_write(filename);
+#else
 	gzclose(Filefp);
+#endif
 }
 
 void LoadGame(char *filename)
@@ -138,7 +155,15 @@ void LoadGame(char *filename)
 	fpos = 0;
 	lchar = 0x7c;
 
+#ifdef MERITOUS_COMPACT_SAVE
+	/* Regenerates the saved game's dungeon first (savedelta.c). */
+	if (sd_open_read(filename) != 0) {
+		fprintf(stderr, "Could not load %s\nAborting\n", filename);
+		exit(2);
+	}
+#else
 	Filefp = gzopen(filename, "rb");
+#endif
 	parity = FRChar();
 	if (parity != 0x7C) {
 		fprintf(stderr, "Parity byte in error (%x != 0x7C)\nAborting\n", parity);
@@ -149,7 +174,11 @@ void LoadGame(char *filename)
 
 void CloseFile()
 {
+#ifdef MERITOUS_COMPACT_SAVE
+	sd_close_read();
+#else
 	gzclose(Filefp);
+#endif
 }
 
 void DoSaveGame()
@@ -161,6 +190,9 @@ void DoSaveGame()
 int IsSaveFile()
 {
 	FILE *fp;
+#ifdef MERITOUS_COMPACT_SAVE
+	return sd_exists("SaveFile.sav");
+#endif
 	if ((fp = fopen("SaveFile.sav", "rb")) != NULL) {
 		fclose(fp);
 		return 1;

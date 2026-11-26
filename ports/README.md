@@ -1,0 +1,65 @@
+# Ports of Meritous
+
+This directory holds ports of Meritous to systems that have no SDL 1.2:
+
+| Port | Directory | Build | Output |
+|---|---|---|---|
+| MS-DOS (DJGPP), DOSBox | [`dos/`](dos/README.md) | `make -f Makefile.dos` | `build-dos/meritous/` |
+| Sega Dreamcast (KallistiOS) | [`dreamcast/`](dreamcast/README.md) | `ports/dreamcast/build.sh` | `build-dc/meritous.cdi` |
+
+The game code in `src/` is shared with the original SDL version. It still calls SDL 1.2, SDL_image, SDL_mixer and zlib; each port supplies those calls. The changes to it are:
+
+- Data file names shortened to 8.3 (see [the DOS README](dos/README.md#83-file-names)).
+- Compact saved games (`savedelta.c`), compiled in only with `MERITOUS_COMPACT_SAVE`, as on the Dreamcast. Other builds save as before. See [the Dreamcast README](dreamcast/README.md#saving).
+- Prompts that name keys come from `keynames.h`, so a build can name gamepad buttons instead (`MERITOUS_DREAMCAST_BUTTONS`). Other builds show the original text.
+- Fixes for problems that matter on a 16 MB machine, or when a dungeon is generated again from its seed. Each new game leaked the room connections of failed generation attempts (about 250 KB), reloaded the monster sprites, and dropped the previous game's enemy-location lists. The room-distance cache was never cleared, so it kept growing, and later games in a session used distances from earlier dungeons. The "place of power" search started from the previous dungeon's room.
+
+## Layout
+
+```
+ports/
+├── common/
+│   ├── shim/          the SDL replacement shared by every port
+│   └── third_party/   libxmp-lite, stb_image, zlib
+├── dos/
+│   ├── shim/          DOS backend: VESA video, Sound Blaster, keyboard
+│   └── third_party/   CWSDPMI
+└── dreamcast/
+    └── shim/          Dreamcast backend: framebuffer, AICA stream, controllers
+```
+
+### The common shim
+
+`ports/common/shim/` implements the part of SDL 1.2 that Meritous uses, independently of the platform:
+
+| File | What it does |
+|---|---|
+| `SDL.h`, `SDL/SDL.h`, `SDL_mixer.h`, `SDL_image.h` | The API the game includes |
+| `surface.c` | 8-bit paletted surfaces, color-keyed blits with SDL 1.2 clipping, fills, BMP writer |
+| `mixer.c` | SDL_mixer: a 16-channel mixer for the WAV effects and libxmp-lite for the MOD/S3M/XM music |
+| `image.c` | `IMG_Load` for the PNGs, with stb_image |
+| `events.c` | Event queue, `SDL_PollEvent`, errors, joystick stubs (gamepads are turned into key events) |
+| `test.c` | Scripted input and checks for unattended testing |
+| `port.h` | The interface between the common code and a backend |
+
+A backend provides the screen (`SDL_SetVideoMode`, `SDL_UpdateRect`, `SDL_SetPalette`), sound output (`port_audio_start` and friends, which feed the common mixer), input (`port_input_poll`), timing (`SDL_GetTicks`, `SDL_Delay`), start-up and shutdown, and a few test hooks. `port.h` describes each one. A new port mostly means writing these, plus a makefile modelled on `Makefile.dos` or `Makefile.dreamcast`.
+
+Third-party code, all unmodified:
+
+- [libxmp-lite](https://github.com/libxmp/libxmp) 4.7.4 (MIT): module player, built without IT support, which the game doesn't use.
+- [stb_image](https://github.com/nothings/stb) 2.30 (public domain): PNG decoder.
+- [zlib](https://zlib.net) 1.3.1 (zlib licence): compressed save files.
+
+## Scripted testing
+
+Every port can run a script of timed commands, so it can be checked in an emulator without anyone at the controls. How the script is found differs: the `MERITOUS_SCRIPT` variable on DOS, a `TEST.TXT` on the disc on the Dreamcast. Each line is `<ms> <command> [<key>]`, timed from start-up:
+
+| Line | Action |
+|---|---|
+| `<ms> d <key>` / `<ms> u <key>` | Key down / key up (SDL 1.2 key code, such as 13 for Enter, 32 for Space or 273 for Up) |
+| `<ms> s` | Save the screen as `SHOTnn.BMP`, with the palette on display |
+| `<ms> v` | Compare the picture on display with the frame and log how many pixels differ |
+| `<ms> f` | Log the frames shown so far and a histogram of the intervals between them since the last `f` |
+| `<ms> q` | Quit |
+
+Other commands are specific to a backend and described in its README. Dungeon generation takes a different time on every run, so leave a generous gap between starting a new game and the first move.

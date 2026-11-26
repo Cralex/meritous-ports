@@ -145,6 +145,20 @@ void ReadRoomData(Room *rm)
 		rm->con->c = FRInt();
 		rm->con->n = rt;
 	}
+#ifdef MERITOUS_COMPACT_SAVE
+	{
+		/* Put the connections back in their saved order (see
+		 * ReverseCreatureLists() in demon.c). */
+		struct RoomConnection *c = rm->con, *cn, *cprev = NULL;
+		while (c != NULL) {
+			cn = c->n;
+			c->n = cprev;
+			cprev = c;
+			c = cn;
+		}
+		rm->con = cprev;
+	}
+#endif
 }
 
 void WriteMapData()
@@ -280,6 +294,17 @@ void ResetLevel()
 	map.h = 512;
 	map_p = map.m;
 	
+	/* Free the failed attempt's room connections before the rooms are
+	 * reused (NewRoom() starts each list afresh). */
+	for (x = 0; x < total_rooms; x++) {
+		struct RoomConnection *c = rooms[x].con, *d;
+		while (c != NULL) {
+			d = c;
+			c = c->n;
+			free(d);
+		}
+		rooms[x].con = NULL;
+	}
 	total_rooms = 0;
 
 	rdir = 0;
@@ -929,6 +954,7 @@ int Generate()
 	int i;
 	int correct_dist = 0;
 	int maxdist = 0;
+	place_of_power = 0;   /* not the previous dungeon's */
 	rdir = rand()%4;
 	NewRoom(map.w / 2 - 20 / 2, map.h / 2 - 15 / 2, 20, 15, -1);
 	

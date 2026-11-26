@@ -1,12 +1,13 @@
 /*
- * SDL.h - minimal SDL 1.2 compatible API for the DOS (DJGPP) port of Meritous.
+ * SDL.h - minimal SDL 1.2 compatible API for the ports of Meritous to
+ * systems without SDL (DOS, Dreamcast).
  *
  * Implements only the subset of SDL 1.2 that Meritous uses: 8-bit paletted
- * surfaces, color-keyed blits, a 640x480x8 VESA screen, keyboard events and
- * millisecond timing.  See dos/README.md.
+ * surfaces, color-keyed blits, a 640x480x8 screen, keyboard events and
+ * millisecond timing.  See ports/README.md.
  */
-#ifndef MERITOUS_DOS_SDL_H
-#define MERITOUS_DOS_SDL_H
+#ifndef MERITOUS_PORT_SDL_H
+#define MERITOUS_PORT_SDL_H
 
 #include <stdint.h>
 /* Real SDL.h pulls these in too, and the game relies on it. */
@@ -173,7 +174,7 @@ typedef union SDL_Event {
 
 int SDL_PollEvent(SDL_Event *event);
 
-/* --- joystick: no joysticks are reported on DOS --- */
+/* --- joystick: none are reported; backends turn gamepads into key events --- */
 typedef struct _SDL_Joystick SDL_Joystick;
 int  SDL_NumJoysticks(void);
 const char *SDL_JoystickName(int index);
@@ -185,9 +186,6 @@ int  SDL_JoystickNumHats(SDL_Joystick *joystick);
 void SDL_JoystickUpdate(void);
 Sint16 SDL_JoystickGetAxis(SDL_Joystick *joystick, int axis);
 Uint8  SDL_JoystickGetButton(SDL_Joystick *joystick, int button);
-
-/* --- internal hooks shared by the DOS backend files --- */
-void dos_audio_pump(void);
 
 #ifdef __cplusplus
 }

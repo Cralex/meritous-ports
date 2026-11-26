@@ -1,6 +1,6 @@
-/* SDL_image.h - IMG_Load for the DOS port of Meritous (PNG via stb_image). */
-#ifndef MERITOUS_DOS_SDL_IMAGE_H
-#define MERITOUS_DOS_SDL_IMAGE_H
+/* SDL_image.h - IMG_Load for the ports of Meritous (PNG via stb_image). */
+#ifndef MERITOUS_PORT_SDL_IMAGE_H
+#define MERITOUS_PORT_SDL_IMAGE_H
 
 #include "SDL.h"
 

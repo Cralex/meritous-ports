@@ -168,6 +168,8 @@ void SoupUpEnemies();
 
 void SpawnLaser(int x, int y, float dir, int fire_time, int duration, float turn, int dmg);
 
+static void ClearRoomDistCache();
+
 void DestroyThings()
 {
 	struct enemy *ec, *ed;
@@ -200,6 +202,7 @@ void DestroyThings()
 	gem_stack = NULL;
 	active_stack = NULL;
 	
+	ClearRoomDistCache();
 	for (i = 0; i < 3000; i++) {
 		room_gems[i] = NULL;
 	}
@@ -208,6 +211,21 @@ void DestroyThings()
 struct GRD_Box {
 	int d[60][60];
 };
+
+/* Distances between rooms, filled in as needed.  They belong to one
+ * dungeon, so DestroyThings() clears them. */
+static struct GRD_Box *room_dist_cache[50][50] = {{NULL}};
+
+static void ClearRoomDistCache()
+{
+	int x, y;
+	for (y = 0; y < 50; y++) {
+		for (x = 0; x < 50; x++) {
+			free(room_dist_cache[x][y]);
+			room_dist_cache[x][y] = NULL;
+		}
+	}
+}
 int GetRoomDist(int room1, int room2);
 int FindRoomDist(int room1, int room2)
 {
@@ -240,7 +258,7 @@ int GetRoomDist(int room1, int room2)
 	int gx, gy, dx, dy;
 	int temp;
 	int ix, iy;
-	static struct GRD_Box *g[50][50] = {{NULL}};
+	struct GRD_Box *(*g)[50] = room_dist_cache;
 	
 	fc_open++;
 	
@@ -431,6 +449,32 @@ void ActivateVisited()
 	LoadingScreen(4, 1);
 }
 
+#ifdef MERITOUS_COMPACT_SAVE
+/* Loading pushes each enemy and gem onto the front of its list, which
+ * reverses the saved order.  Compact saves (savedelta.c) compare the next
+ * save with the dungeon as generated, so the order is put back. */
+static void ReverseCreatureLists()
+{
+	struct enemy *e = enemy_stack, *en, *eprev = NULL;
+	struct diamond *g = gem_stack, *gn, *gprev = NULL;
+
+	while (e != NULL) {
+		en = e->next;
+		e->next = eprev;
+		eprev = e;
+		e = en;
+	}
+	enemy_stack = eprev;
+	while (g != NULL) {
+		gn = g->next;
+		g->next = gprev;
+		gprev = g;
+		g = gn;
+	}
+	gem_stack = gprev;
+}
+#endif
+
 void ReadCreatureData()
 {
 	total_enemies = FRInt();
@@ -438,6 +482,9 @@ void ReadCreatureData()
 
 	ReadEnemyData();
 	ReadGemData();
+#ifdef MERITOUS_COMPACT_SAVE
+	ReverseCreatureLists();
+#endif
 	ActivateVisited();
 }
 
@@ -797,6 +844,8 @@ struct bullet *FireLaser(int x, int y, struct enemy *firer, float dir, int fire_
 
 void InitEnemySprites()
 {
+	/* Loaded once: InitEnemies() runs for every game. */
+	if (enemy_sprites[0] != NULL) return;
 	enemy_sprites[0] = IMG_Load("dat/i/mons1.png");
 	SDL_SetColorKey(enemy_sprites[0], SDL_SRCCOLORKEY | SDL_RLEACCEL, 255);
 	enemy_sprites[1] = IMG_Load("dat/i/mons2.png");
@@ -877,6 +926,14 @@ void InitEnemies()
 	
 	for (ny = 0; ny < 20; ny++) {
 		for (nx = 0; nx < 20; nx++) {
+			/* Free the previous game's lists; the enemies they point to
+			 * are gone already. */
+			struct enemyloc *l = enemy_loc_stack[nx][ny], *ln;
+			while (l != NULL) {
+				ln = l->n;
+				free(l);
+				l = ln;
+			}
 			enemy_loc_stack[nx][ny] = NULL;
 		}
 	}
