@@ -9,4 +9,9 @@ void dos_shutdown(void);       /* restores the machine; safe to call twice */
 /* dos_video.c */
 void dos_video_shutdown(void);
 
+/* dos_sb.c (testing) */
+#include <time.h>
+extern unsigned long dos_audio_underruns;
+extern uclock_t dos_audio_max_gap;
+
 #endif

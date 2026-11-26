@@ -37,7 +37,7 @@ ports/
 | `SDL.h`, `SDL/SDL.h`, `SDL_mixer.h`, `SDL_image.h` | The API the game includes |
 | `surface.c` | 8-bit paletted surfaces, color-keyed blits with SDL 1.2 clipping, fills, BMP writer |
 | `mixer.c` | SDL_mixer: a 16-channel mixer for the WAV effects and libxmp-lite for the MOD/S3M/XM music |
-| `image.c` | `IMG_Load` for the PNGs, with stb_image |
+| `image.c` | `IMG_Load` for the PNGs: decodes them with zlib a piece at a time, keeping the sound fed between pieces, and leaves any other kind of PNG to stb_image |
 | `events.c` | Event queue, `SDL_PollEvent`, errors, joystick stubs (gamepads are turned into key events) |
 | `test.c` | Scripted input and checks for unattended testing |
 | `port.h` | The interface between the common code and a backend |
@@ -47,8 +47,8 @@ A backend provides the screen (`SDL_SetVideoMode`, `SDL_UpdateRect`, `SDL_SetPal
 Third-party code, all unmodified:
 
 - [libxmp-lite](https://github.com/libxmp/libxmp) 4.7.4 (MIT): module player, built without IT support, which the game doesn't use.
-- [stb_image](https://github.com/nothings/stb) 2.30 (public domain): PNG decoder.
-- [zlib](https://zlib.net) 1.3.1 (zlib licence): compressed save files.
+- [stb_image](https://github.com/nothings/stb) 2.30 (public domain): PNG decoder for any image `image.c` doesn't decode itself.
+- [zlib](https://zlib.net) 1.3.1 (zlib licence): compressed save files and PNG decoding.
 
 ## Scripted testing
 

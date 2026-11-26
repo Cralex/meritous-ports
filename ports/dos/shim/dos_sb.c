@@ -21,11 +21,13 @@
 #include <dpmi.h>
 #include <go32.h>
 #include <pc.h>
+#include <time.h>
 #include <sys/farptr.h>
 #include <sys/movedata.h>
 
 #include "SDL.h"
 #include "port.h"
+#include <zlib.h>
 
 #define RING_FRAMES  8192            /* output frames in the DMA ring */
 #define HALF_FRAMES  (RING_FRAMES / 2)
@@ -327,19 +329,31 @@ static void sb_stop(void)
 	}
 }
 
+/* For testing (the 'a' command): how often playback caught up with the
+ * mixed audio, and the longest time between two pumps. */
+unsigned long dos_audio_underruns = 0;
+uclock_t dos_audio_max_gap = 0;
+
 void port_audio_pump(void)
 {
 	static int busy = 0;
 	static unsigned char out[RENDER_MAX * 4];
+	static uclock_t last = 0;
 	unsigned p, ahead;
+	uclock_t now;
 
 	if (!audio_running || busy) return;
 	busy = 1;
+
+	now = uclock();
+	if (last && now - last > dos_audio_max_gap) dos_audio_max_gap = now - last;
+	last = now;
 
 	p = play_frame();
 	ahead = (write_frame - p) % RING_FRAMES;
 	if (ahead > LEAD_FRAMES + RENDER_MAX) {
 		/* We fell behind the card (a long stall); restart just ahead. */
+		dos_audio_underruns++;
 		write_frame = (p + 64) % RING_FRAMES;
 		ahead = 64;
 	}
@@ -353,6 +367,24 @@ void port_audio_pump(void)
 		ahead += n;
 	}
 	busy = 0;
+}
+
+/* Saving and loading (dos_compat.h): keep the music going through the
+ * byte-at-a-time compression of a saved game. */
+#define PUMP_BYTES 2048
+
+int dos_gzputc(gzFile file, int c)
+{
+	static unsigned n = 0;
+	if (++n % PUMP_BYTES == 0) port_audio_pump();
+	return gzputc(file, c);
+}
+
+int dos_gzgetc(gzFile file)
+{
+	static unsigned n = 0;
+	if (++n % PUMP_BYTES == 0) port_audio_pump();
+	return gzgetc(file);
 }
 
 /* ------------------------------------------------------------------ */

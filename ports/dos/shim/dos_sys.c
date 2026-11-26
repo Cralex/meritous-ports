@@ -190,6 +190,13 @@ void port_test_command(char cmd, int arg)
 	uclock_t t0, t1;
 
 	(void)arg;
+	if (cmd == 'a') {
+		fprintf(stderr, "audio: %lu underruns, longest gap between pumps %ld ms\n",
+		        dos_audio_underruns, (long)(dos_audio_max_gap * 1000 / UCLOCKS_PER_SEC));
+		dos_audio_underruns = 0;
+		dos_audio_max_gap = 0;
+		return;
+	}
 	if (cmd != 'r') return;
 	for (i = 0; i < 0x19; i++) { outportb(0x3D4, i); reg[i] = inportb(0x3D5); }
 	while (inportb(0x3DA) & 8) ;

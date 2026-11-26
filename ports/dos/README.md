@@ -23,10 +23,11 @@ The game code in `src/` is unchanged except for the data file renames described 
 | `dos_video.c` | Sets a VESA 640×480×256 mode. Uses the linear frame buffer on VBE 2.0, or the 64 KB bank window otherwise, with tear-free double buffering (see below). Palette changes go to the VGA DAC (8-bit DAC when available). |
 | `dos_sys.c` | Keyboard interrupt handler that produces SDL key events, `SDL_GetTicks`/`SDL_Delay` via `uclock()`, the log file, and the DOS test hooks. Restores the keyboard, sound card and text mode on exit or crash. |
 | `dos_sb.c` | Sound Blaster driver (SB16 16-bit stereo at 22050 Hz, or SB 2.0/Pro 8-bit mono) using an auto-init DMA ring buffer, fed by the common mixer. |
+| `dos_compat.h` | Included ahead of every game source file: keeps the sound fed while a game is saved or loaded. |
 
 There's no joystick support on DOS.
 
-Audio is mixed on the main thread. `port_audio_pump()` runs from `SDL_PollEvent`, `SDL_Delay` and `SDL_UpdateRect` and keeps the DMA buffer about 70 ms ahead of the card. The sound card's interrupt handler only acknowledges the card and fills the half-buffer it just played with silence. That way a long pause, such as level generation, goes quiet instead of repeating old audio.
+Audio is mixed on the main thread. `port_audio_pump()` runs from `SDL_PollEvent`, `SDL_Delay` and `SDL_UpdateRect` and keeps the DMA buffer about 70 ms ahead of the card. The sound card's interrupt handler only acknowledges the card and fills the half-buffer it just played with silence. That way a long pause, such as level generation, goes quiet instead of repeating old audio. Saving and loading compress or expand about 600 KB a byte at a time, with the screen updated only every few thousand records, so `dos_compat.h` (included ahead of the game's sources) wraps `gzputc` and `gzgetc` to pump the audio every 2 KB. Without it, the music broke up while a game was being saved. Images are decoded the same way, a piece at a time with the sound fed in between (`ports/common/shim/image.c`), so loading the title screen or the tiles no longer interrupts the music.
 
 ### Smooth, tear-free video
 
@@ -64,11 +65,12 @@ DOS (and DOSBox without long file name support) only allows 8.3 names, so the da
 
 ## Scripted testing
 
-If the `MERITOUS_SCRIPT` environment variable names a text file, the game runs the commands in it (see [scripted testing](../README.md#scripted-testing) for the common ones). On DOS, `v` reads video memory back through the LFB or the bank window, and one more command is available:
+If the `MERITOUS_SCRIPT` environment variable names a text file, the game runs the commands in it (see [scripted testing](../README.md#scripted-testing) for the common ones). On DOS, `v` reads video memory back through the LFB or the bank window, and two more commands are available:
 
 | Line | Action |
 |---|---|
 | `<ms> r` | Log the measured refresh rate and the CRTC registers |
+| `<ms> a` | Log how many times the sound ran out of mixed audio, and the longest time between two `port_audio_pump()` calls, since the last `a` |
 
 Reports go to `MERITOUS.LOG`. Setting `MERITOUS_AUDIODUMP` to a file name also saves the mixed audio as raw PCM (16-bit stereo at 22050 Hz on an SB16, or 8-bit unsigned mono at 22222 Hz on older cards). For example:
 

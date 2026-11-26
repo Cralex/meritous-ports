@@ -25,8 +25,8 @@ TP      = $(C)/third_party
 
 CFLAGS_COMMON = -O2 -march=i586 -ffast-math -fno-strict-aliasing
 CFLAGS_GAME   = $(CFLAGS_COMMON) -Wall -Wno-unused-variable -Wno-unused-but-set-variable \
-                -I$(C)/shim -I$(TP)/zlib
-CFLAGS_SHIM   = $(CFLAGS_COMMON) -Wall -Wno-unused-function -I$(C)/shim -I$(TP)/stb \
+                -I$(C)/shim -I$(TP)/zlib -include ports/dos/shim/dos_compat.h
+CFLAGS_SHIM   = $(CFLAGS_COMMON) -Wall -Wno-unused-function -I$(C)/shim -I$(TP)/stb -I$(TP)/zlib \
                 -I$(TP)/libxmp-lite/include/libxmp-lite -DLIBXMP_STATIC
 CFLAGS_XMP    = $(CFLAGS_COMMON) -DLIBXMP_CORE_PLAYER -DLIBXMP_CORE_DISABLE_IT \
                 -DLIBXMP_STATIC -DHAVE_FNMATCH -DHAVE_MKSTEMP -DHAVE_UMASK \
@@ -52,11 +52,11 @@ ZLIB_OBJ = $(addprefix $(B)/zlib/,$(addsuffix .o,$(ZLIB_SRC)))
 .PHONY: all zip clean
 all: $(DIST)/MERITOUS.EXE $(DIST)/.data
 
-$(B)/game/%.o: src/%.c
+$(B)/game/%.o: src/%.c ports/dos/shim/dos_compat.h
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_GAME) -c -o $@ $<
 
-SHIM_HDR = $(wildcard $(C)/shim/*.h) ports/dos/shim/dos.h
+SHIM_HDR = $(wildcard $(C)/shim/*.h) ports/dos/shim/dos.h ports/dos/shim/dos_compat.h
 
 $(B)/shim/%.o: ports/dos/shim/%.c $(SHIM_HDR)
 	@mkdir -p $(dir $@)
