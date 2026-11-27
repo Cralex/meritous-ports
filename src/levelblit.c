@@ -382,6 +382,7 @@ void ClearInput();
 void port_play_frame(void);
 void port_world_clip(int on);
 void port_title_frame(void);
+void port_progress_frame(void);
 int port_text(int x, int y, const char *str, unsigned char col);
 #endif
 
@@ -799,6 +800,11 @@ void DrawMeter(int x, int y, int n)
 
 void ProgressBarScreen(int part, float progress, char *message, float t_parts)
 {
+#ifdef MERITOUS_PORT_HUD
+	/* A port can show a progress screen (loading, saving) differently from
+	 * the play it may interrupt. */
+	port_progress_frame();
+#endif
 	memset(screen->pixels, 0, 640*480);
 
 	DrawRect(200, 217, 240, 50, 80);

@@ -188,6 +188,21 @@ static void texts_clear(void)
 	capturing = 0;
 }
 
+/* A progress screen (loading, saving: ProgressBarScreen), which can come
+ * in the middle of a frame of play: the top screen keeps what it showed
+ * (play, or the title), and the bottom one shows the progress box at full
+ * size, every frame.  Its text stays in the frame. */
+static int progress_frame = 0;
+
+void port_progress_frame(void)
+{
+	progress_frame = 1;
+	play_frame = 0;
+	capturing = 0;
+	n_texts = 0;
+	pool_used = 0;
+}
+
 /* A row of pixels, copied a word at a time even when the source and the
  * destination are misaligned (realigned with shifts).  ARM code in ITCM:
  * the map's tiles are drawn with it, about 6000 rows a frame. */
@@ -624,6 +639,7 @@ void SDL_UpdateRect(SDL_Surface *s, Sint32 x, Sint32 y, Uint32 w, Uint32 h)
 
 	t0 = nds_usec();
 	if (help_frame) draw_help();
+	else if (progress_frame) { }
 	else if (play_frame && map_enabled) map_top();
 	else if (play_frame) {
 		half_size(64, 48);
@@ -632,8 +648,9 @@ void SDL_UpdateRect(SDL_Surface *s, Sint32 x, Sint32 y, Uint32 w, Uint32 h)
 	half_us += nds_usec() - t0;
 	/* The bottom screen changes slowly: it's updated every other frame
 	 * (the help file's both screens are drawn together, every frame). */
-	if (help_frame || (port_frames_shown & 1)) {
+	if (help_frame || progress_frame || (port_frames_shown & 1)) {
 		if (help_frame) { }
+		else if (progress_frame) copy_block((640 - DS_W) / 2, (480 - DS_H) / 2, DS_W, DS_H, 0, 0);
 		else if (title_frame) title_bottom();
 		else if (play_frame && map_enabled) {
 			map_bottom();
@@ -646,6 +663,7 @@ void SDL_UpdateRect(SDL_Surface *s, Sint32 x, Sint32 y, Uint32 w, Uint32 h)
 	play_frame = 0;
 	help_frame = 0;
 	title_frame = 0;
+	progress_frame = 0;
 	texts_clear();
 	t1 = nds_usec();
 	nds_mix_frame();
