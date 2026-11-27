@@ -39,11 +39,11 @@ Every Wii controller works, and GameCube controllers too, in any port. The game'
 
 The Home button (on the Wii Remote or the Classic Controller) and the console's Reset button return to the Homebrew Channel; the Power buttons switch the Wii off. As on the other consoles, + or Start on the title screen selects the option rather than quitting.
 
-A Wii Remote without a Nunchuk is held sideways, D-pad on the left, like a NES controller. With a Nunchuk, it's held pointing at the screen. The Classic Controller Pro works like the Classic Controller.
+A Wii Remote without a Nunchuk is held sideways, D-pad on the left, like a NES controller. With a Nunchuk, it's held pointing at the screen. The Classic Controller Pro works like the Classic Controller. With no controller connected (a Wii Remote turns itself off after a while), the game pauses and asks for one; a button wakes a Wii Remote, and the pause button then resumes.
 
 ## Saving
 
-Saves go on the SD card or USB drive, in the folder the game was started from (normally `apps/meritous`), as `SaveFile.sav`. If the game wasn't started from one (as in Dolphin), they go in `apps/meritous` if it exists, else `meritous`, on the SD card, then a USB drive. With storage to spare, the Wii uses the game's normal saves, about 600 KB, rather than the compact ones made for memory cards; a save is written as `SaveFile.sav.new` and renamed when it's complete, so an interrupted save leaves the previous one. Without an SD card or USB drive the game still plays, and says so when asked to save.
+Saves go on the SD card or USB drive, in the folder the game was started from (normally `apps/meritous`), as `SaveFile.sav`. If the game wasn't started from one (as in Dolphin), they go in `apps/meritous` if it exists, else `meritous`, on the SD card, then a USB drive. With storage to spare, the Wii uses the game's normal saves, about 600 KB, rather than the compact ones made for memory cards; a save is written as `SaveFile.sav.new` and renamed when it's complete, so an interrupted save leaves the previous one. Without an SD card or USB drive the game still plays, and says so on the title screen and when asked to save. The save folder is found at start-up, so a card put in later isn't used until the game is restarted.
 
 ## How the port works
 

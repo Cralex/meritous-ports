@@ -29,9 +29,13 @@ TP  = $(C)/third_party
 CFLAGS_BASE = $(KOS_CFLAGS) -std=gnu17 -fno-strict-aliasing
 # MERITOUS_COMPACT_SAVE: saves small enough for a VMU (src/savedelta.c).
 # MERITOUS_DREAMCAST_BUTTONS: prompts name the controller's buttons (src/keynames.h).
+# MERITOUS_SAVE_WARNING: the title screen says when there's no VMU
+# (port_save_warning in dc_save.c).  MERITOUS_CONTROLLER_WARNING: the game
+# pauses while there's no controller or keyboard (port_controller_warning in dc_sys.c).
 CFLAGS_GAME = $(CFLAGS_BASE) -Wno-unused-variable -Wno-unused-but-set-variable \
               -I$(C)/shim -I$(TP)/zlib -include $(DC)/shim/dc_compat.h \
-              -DMERITOUS_COMPACT_SAVE -DMERITOUS_DREAMCAST_BUTTONS
+              -DMERITOUS_COMPACT_SAVE -DMERITOUS_DREAMCAST_BUTTONS -DMERITOUS_SAVE_WARNING \
+              -DMERITOUS_CONTROLLER_WARNING
 CFLAGS_SHIM = $(CFLAGS_BASE) -Wno-unused-function -I$(C)/shim -I$(DC)/shim -I$(TP)/stb -Isrc \
               -I$(TP)/zlib -I$(TP)/libxmp-lite/include/libxmp-lite -DLIBXMP_STATIC -DMERITOUS_COMPACT_SAVE
 CFLAGS_XMP  = $(CFLAGS_BASE) -w -DLIBXMP_CORE_PLAYER -DLIBXMP_CORE_DISABLE_IT \
@@ -75,7 +79,7 @@ elf: $(B)/meritous.elf
 
 # The game's main() becomes meritous_main(), run by dc_sys.c in a thread
 # with a large stack.
-$(B)/game/levelblit.o: src/levelblit.c $(DC)/shim/dc_compat.h src/savedelta.h src/keynames.h
+$(B)/game/levelblit.o: src/levelblit.c $(DC)/shim/dc_compat.h src/savedelta.h src/keynames.h src/save.h
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_GAME) -Dmain=meritous_main -c -o $@ $<
 

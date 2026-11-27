@@ -134,6 +134,22 @@ static void show_notice(const char *line1, const char *line2)
 	SDL_Delay(3000);
 }
 
+/* For the title screen: whether a VMU is attached, and whether the VMUs
+ * have changed (from the maple bus's list of devices, which KallistiOS
+ * keeps up to date). */
+const char *port_save_warning(int *changed)
+{
+	static long last = -1;
+	long vmus = 0;
+	maple_device_t *dev;
+	int n;
+	for (n = 0; (dev = maple_enum_type(n, MAPLE_FUNC_MEMCARD)) != NULL; n++)
+		vmus |= 1L << (dev->port * 6 + dev->unit);
+	*changed = last >= 0 && vmus != last;
+	last = vmus;
+	return vmus ? NULL : "No VMU: the game can't be saved.";
+}
+
 int port_save_store(const char *name, const void *data, size_t len)
 {
 	vmu_pkg_t pkg;

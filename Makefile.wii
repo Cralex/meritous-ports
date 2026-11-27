@@ -42,10 +42,14 @@ CFLAGS_BASE = $(MACHDEP) -O2 -std=gnu17 -fno-strict-aliasing -fsigned-char -I$(L
 # saves.  MERITOUS_PORT_KEYNAMES: prompts name the buttons of the
 # controller used last (src/keynames.h, port_key_text in wii_sys.c).
 # MERITOUS_DREAMCAST_BUTTONS: Start (+) on the title screen selects the
-# option, as on the other consoles.
+# option, as on the other consoles.  MERITOUS_SAVE_WARNING: the title
+# screen says when there's nowhere to save (port_save_warning in wii_sys.c).
+# MERITOUS_CONTROLLER_WARNING: the game pauses while no controller is
+# connected (port_controller_warning in wii_sys.c).
 CFLAGS_GAME = $(CFLAGS_BASE) -Wno-unused-variable -Wno-unused-but-set-variable \
               -I$(C)/shim -I$(TP)/zlib -include $(WII)/shim/wii_compat.h \
-              -DMERITOUS_PORT_KEYNAMES -DMERITOUS_DREAMCAST_BUTTONS
+              -DMERITOUS_PORT_KEYNAMES -DMERITOUS_DREAMCAST_BUTTONS -DMERITOUS_SAVE_WARNING \
+              -DMERITOUS_CONTROLLER_WARNING
 CFLAGS_COMMON = $(CFLAGS_BASE) -Wno-unused-function -I$(C)/shim -I$(TP)/stb -I$(TP)/zlib \
               -I$(TP)/libxmp-lite/include/libxmp-lite -DLIBXMP_STATIC -include $(WII)/shim/wii_compat.h
 CFLAGS_SHIM = $(CFLAGS_BASE) -I$(C)/shim -I$(GC)/shim -I$(WII)/shim -I$(TP)/stb -I$(TP)/zlib -Isrc \
@@ -86,7 +90,7 @@ dol: $(B)/boot.dol
 
 # The game's main() becomes meritous_main(), run by wii_sys.c in a thread
 # with a large stack.
-$(B)/game/levelblit.o: src/levelblit.c $(WII)/shim/wii_compat.h src/keynames.h
+$(B)/game/levelblit.o: src/levelblit.c $(WII)/shim/wii_compat.h src/keynames.h src/save.h
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_GAME) -Dmain=meritous_main -c -o $@ $<
 

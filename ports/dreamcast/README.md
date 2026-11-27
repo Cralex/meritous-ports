@@ -39,13 +39,13 @@ The game runs at 640×480 on a VGA box. Composite and RGB (SCART) cables should 
 | Left trigger | P | Pause |
 | A+B+X+Y+Start | | Return to the Dreamcast menu |
 
-A Dreamcast keyboard works like a PC keyboard.
+A Dreamcast keyboard works like a PC keyboard. With neither a controller nor a keyboard plugged in, the game pauses and asks for a controller; once one is back, the left trigger resumes.
 
 The game's prompts and its help file name the controller's buttons ("Press B to record your progress"). The help file on the disc is `ports/dreamcast/helpfile.txt`, a copy of `dat/d/helpfile.txt` with the controls rewritten; the build puts it in place of the original.
 
 ## Saving
 
-Games are saved on a VMU, as `MERITOUS.SAV` with the game's icon; the Dreamcast's memory card manager can copy and delete it. The game uses the VMU that already holds its save, or else the first one with room (removing the old save from the other VMU), and shows a message if there's no VMU or not enough free blocks. The room check counts the old save's blocks as free, and runs before anything is written, so a save that doesn't fit leaves the previous one intact.
+Games are saved on a VMU, as `MERITOUS.SAV` with the game's icon; the Dreamcast's memory card manager can copy and delete it. The game uses the VMU that already holds its save, or else the first one with room (removing the old save from the other VMU), and shows a message if there's no VMU or not enough free blocks. While no VMU is attached, the title screen says the game can't be saved; when one is plugged in, the line goes, and Continue appears if it holds a save. The room check counts the old save's blocks as free, and runs before anything is written, so a save that doesn't fit leaves the previous one intact.
 
 A save grows as the game goes on, mostly with the monsters killed and the survivors that have moved. Measured with the encoder on a real dungeon (10,459 monsters), with simulated progress:
 

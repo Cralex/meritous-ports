@@ -255,6 +255,28 @@ void VideoUpdate()
 	}
 }
 
+#ifdef MERITOUS_CONTROLLER_WARNING
+/* The port's message while no controller is connected, or NULL.  It's
+ * asked twice a second, and the message is shown once two answers in a
+ * row agree, so a controller still being found at start-up doesn't flash
+ * it; it goes as soon as a controller is back. */
+static const char *ControllerWarning(void)
+{
+	static const char *shown = NULL, *last = NULL;
+	static Uint32 checked = 0;
+	if (checked == 0 || SDL_GetTicks() - checked >= 500) {
+		const char *w = port_controller_warning();
+		const char *was = shown;
+		shown = (w != NULL && last != NULL) ? w : NULL;
+		last = w;
+		if ((shown == NULL) != (was == NULL))
+			fprintf(stderr, "controller warning %s at %lu ms\n", shown ? "shown" : "cleared", (unsigned long)SDL_GetTicks());
+		checked = SDL_GetTicks() | 1;
+	}
+	return shown;
+}
+#endif
+
 void EndCycle(int n)
 {
 	static int last_ticks;
@@ -397,6 +419,12 @@ int main(int argc, char **argv)
 	int option = 0;
 	int can_continue = 0;
 	int maxoptions;
+#ifdef MERITOUS_SAVE_WARNING
+	const char *save_warning = NULL;
+	Uint32 save_checked = 0;
+	int save_rechecks = 0;
+	int off_continue = 0;   /* the cursor was on Continue when it went, and hasn't moved since */
+#endif
 
 	int last_key = 0;
 
@@ -556,6 +584,45 @@ int main(int argc, char **argv)
 			if (can_continue) draw_text((SCREEN_W - 14*8)/2, 310, "Continue", 255);
 			draw_text((SCREEN_W - 14*8)/2, 310 + can_continue*10, "New Game", 255);
 			draw_text((SCREEN_W - 14*8)/2, 320 + can_continue*10, "New Game (Wuss mode)", 255);
+#ifdef MERITOUS_SAVE_WARNING
+			if (save_checked == 0 || SDL_GetTicks() - save_checked >= 1000) {
+				int changed = 0;
+				save_warning = port_save_warning(&changed);
+				save_checked = SDL_GetTicks() | 1;
+				/* A card went in or came out: offer Continue if there's
+				 * now a save, keeping the cursor on the same option.  A
+				 * card just put in may not be readable yet, so if there's
+				 * no save, look again at the next two checks. */
+				if (changed) save_rechecks = 3;
+				if (save_rechecks > 0) {
+					int found = IsSaveFile();
+					save_rechecks = found ? 0 : save_rechecks - 1;
+					if (found != can_continue) {
+						/* Continue going takes the cursor off it; it goes
+						 * back if Continue returns before the player moves
+						 * the cursor. */
+						if (found) {
+							option = off_continue ? 0 : option + 1;
+							off_continue = 0;
+						} else {
+							off_continue = (option == 0);
+							if (option > 0) option--;
+						}
+						can_continue = found;
+						maxoptions = 2 + can_continue;
+					}
+				}
+			}
+			if (save_warning != NULL)
+				draw_text((SCREEN_W - (int)strlen(save_warning)*8)/2, 380, (char *)save_warning, 225);
+#endif
+#ifdef MERITOUS_CONTROLLER_WARNING
+			{
+				const char *pad_warning = ControllerWarning();
+				if (pad_warning != NULL)
+					draw_text((SCREEN_W - (int)strlen(pad_warning)*8)/2, 392, (char *)pad_warning, 225);
+			}
+#endif
 
 			if (ticker_tick >= 30) {
 				draw_text((SCREEN_W - 14*8)/2 - 17, 310 + option * 10, "-", 205 + sin((float)ticker_tick / 5.0)*24);
@@ -571,6 +638,9 @@ int main(int argc, char **argv)
 			if (ticker_tick++ > 30) {
 				HandleEvents();
 
+#ifdef MERITOUS_SAVE_WARNING
+				if (key_held[K_UP] || key_held[K_DN]) off_continue = 0;
+#endif
 				if (key_held[K_UP]) {
 					if (last_key != 1)
 						if (option > 0) option--;
@@ -1144,6 +1214,21 @@ int DungeonPlay(char *fname)
 				draw_text(636 - strlen(buf)*8, 470, buf, 255);
 			}
 		}
+
+#ifdef MERITOUS_CONTROLLER_WARNING
+		/* No controller: pause, and say why below "Paused" (and below
+		 * the quit prompt, if it's up). */
+		{
+			const char *pad_warning = ControllerWarning();
+			if (pad_warning != NULL) {
+				int w = (int)strlen(pad_warning) * 8;
+				game_paused = 1;
+				DrawRect((640 - w) / 2 - 10, 288, w + 20, 26, 128);
+				DrawRect((640 - w) / 2 - 8, 290, w + 16, 22, 64);
+				draw_text((640 - w) / 2, 297, (char *)pad_warning, 255);
+			}
+		}
+#endif
 
 		if (voluntary_exit) {
 			DrawRect(152, 200, 336, 80, 128);

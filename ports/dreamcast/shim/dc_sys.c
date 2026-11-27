@@ -259,6 +259,15 @@ static void poll_keyboard(void)
 	}
 }
 
+/* The game pauses while there's no controller or keyboard
+ * (src/keynames.h). */
+const char *port_controller_warning(void)
+{
+	if (maple_enum_type(0, MAPLE_FUNC_CONTROLLER) != NULL
+	    || maple_enum_type(0, MAPLE_FUNC_KEYBOARD) != NULL) return NULL;
+	return "No controller: connect one to continue.";
+}
+
 void port_input_poll(void)
 {
 	poll_controllers();

@@ -41,5 +41,14 @@ void CloseFile();
 
 int IsSaveFile();
 
+#ifdef MERITOUS_SAVE_WARNING
+// Provided by a console port: a line for the title screen while games
+// can't be saved (no memory card, say), or NULL.  Sets *changed when a
+// card has been put in, taken out or swapped since the last call, so the
+// title screen can check again for a save.  Asked about once a second, so
+// it must be quick.
+const char *port_save_warning(int *changed);
+#endif
+
 #endif
 

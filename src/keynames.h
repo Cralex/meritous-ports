@@ -36,4 +36,11 @@ char *port_key_text(int which);
 #define TXT_CONFIRM    "Press enter to confirm."
 #endif
 
+#ifdef MERITOUS_CONTROLLER_WARNING
+// Provided by a console port: a message while no controller is connected,
+// or NULL.  Asked twice a second, so it must be quick.  The game pauses
+// while there's a message (ControllerWarning in levelblit.c).
+const char *port_controller_warning(void);
+#endif
+
 #endif

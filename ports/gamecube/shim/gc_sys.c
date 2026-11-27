@@ -121,6 +121,10 @@ static const SDLKey vkey_sym[V_COUNT] = {
 };
 
 static int vkey_down[V_COUNT];
+/* PAD_ScanPads counts only the controllers with a new report, so a poll
+ * made between two reports finds none: a controller is missing once none
+ * has answered for a quarter of a second. */
+static Uint32 pad_polled = 0, pad_answered = 0;   /* SDL_GetTicks() */
 
 /* The stick and the analogue triggers, with hysteresis so that they do not
  * chatter.  Stick values run from about -100 to 100, triggers 0 to 255. */
@@ -135,7 +139,8 @@ void port_input_poll(void)
 	int i, chan;
 
 	memset(now, 0, sizeof(now));
-	PAD_ScanPads();
+	pad_polled = SDL_GetTicks();
+	if (PAD_ScanPads()) pad_answered = pad_polled;
 	for (chan = 0; chan < PAD_CHANMAX; chan++) {
 		u16 b = PAD_ButtonsHeld(chan);
 		int x = PAD_StickX(chan), y = PAD_StickY(chan);
@@ -159,6 +164,13 @@ void port_input_poll(void)
 			port_push_key(vkey_sym[i], now[i]);
 		}
 	}
+}
+
+/* The game pauses while no controller is plugged in (src/keynames.h). */
+const char *port_controller_warning(void)
+{
+	if (SDL_GetTicks() - pad_polled > 100) port_input_poll();   /* not polled lately */
+	return SDL_GetTicks() - pad_answered < 250 ? NULL : "No controller: connect one to continue.";
 }
 
 /* ------------------------------------------------------------------ */

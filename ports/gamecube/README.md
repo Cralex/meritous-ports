@@ -34,11 +34,11 @@ The game uses about 8.5 MB of the GameCube's 24 MB in play, leaving 7.5 MB free;
 | Start | Quit to the title screen; close the map or the help |
 | L | Pause |
 
-Any of the four controller ports works. The buttons follow the Dreamcast port's layout, so the game's prompts (`src/keynames.h`, built with `MERITOUS_DREAMCAST_BUTTONS`) and the help file (`helpfile.txt`, made from the Dreamcast one) name the right buttons. As on the Dreamcast, Start on the title screen selects the option rather than quitting, since there's nothing to quit to.
+Any of the four controller ports works. With none plugged in, the game pauses and asks for one (the title screen says so too); once one is back, L resumes. The buttons follow the Dreamcast port's layout, so the game's prompts (`src/keynames.h`, built with `MERITOUS_DREAMCAST_BUTTONS`) and the help file (`helpfile.txt`, made from the Dreamcast one) name the right buttons. As on the Dreamcast, Start on the title screen selects the option rather than quitting, since there's nothing to quit to.
 
 ## Saving
 
-Saves go to a memory card in slot A or B, as "Meritous save A" or "Meritous save B", with the game's icon, a banner made from the title logo, and the description "Meritous / Saved game", so the GameCube's memory card screen (and Dolphin's) can show, copy and delete them.
+Saves go to a memory card in slot A or B, as "Meritous save A" or "Meritous save B", with the game's icon, a banner made from the title logo, and the description "Meritous / Saved game", so the GameCube's memory card screen (and Dolphin's) can show, copy and delete them. While neither slot holds a card, the title screen says the game can't be saved; the slots are checked once a second, so the line goes when a card is put in, and Continue appears if the card holds a save.
 
 The build uses the compact save format made for the Dreamcast's VMU (`MERITOUS_COMPACT_SAVE`, `src/savedelta.c`; see [the Dreamcast README](../dreamcast/README.md#saving)): the dungeon is regenerated from its seed, and a save stores only how the game differs from it. A normal Meritous save would take 73 blocks, more than a whole 59-block card. A file needs one 8 KB block for the banner, icon and description, and the rest for the save:
 

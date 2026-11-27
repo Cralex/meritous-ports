@@ -118,6 +118,14 @@ FILE *wii_fopen(const char *path, const char *mode)
 	return fopen(buf, mode);
 }
 
+/* For the title screen: whether there's a save folder.  It's found at
+ * start-up (the SD card and USB drive are mounted then). */
+const char *port_save_warning(int *changed)
+{
+	*changed = 0;
+	return save_dir[0] ? NULL : "No SD card or USB drive: no saving.";
+}
+
 /* Game functions used for messages */
 void DrawRect(int x, int y, int w, int h, unsigned char c);
 void draw_text(int x, int y, char *str, Uint8 tcol);
@@ -150,7 +158,7 @@ gzFile wii_gzopen(const char *path, const char *mode)
 	snprintf(writing_final, sizeof(writing_final), "%s", buf);
 	snprintf(writing_tmp, sizeof(writing_tmp), "%s.new", buf);
 	f = gzopen(writing_tmp, mode);
-	if (f == NULL) show_notice("The SD card or USB drive could not be written:", "the game was not saved.");
+	if (f == NULL) show_notice("Could not write to SD card or USB drive:", "the game was not saved.");
 	writing = f;
 	return f;
 }
@@ -166,7 +174,7 @@ int wii_gzclose(gzFile f)
 		}
 		if (r != Z_OK) {
 			remove(writing_tmp);
-			show_notice("The SD card or USB drive could not be written:", "the game was not saved.");
+			show_notice("Could not write to SD card or USB drive:", "the game was not saved.");
 		} else {
 			fprintf(stderr, "saved to %s\n", writing_final);
 		}
@@ -271,6 +279,11 @@ static const SDLKey vkey_sym[V_COUNT] = {
 
 static int vkey_down[V_COUNT];
 static int last_ctrl = C_REMOTE;
+static int remotes = 1;   /* Wii Remotes connected at the last poll; assumed until then */
+/* PAD_ScanPads counts only the GameCube controllers with a new report, so
+ * a poll made between two reports finds none: they're missing once none
+ * has answered for a quarter of a second. */
+static Uint32 pad_polled = 0, pad_answered = 0;   /* SDL_GetTicks() */
 
 static int axis_on(float value, int was_on, float on_at, float off_at)
 {
@@ -294,7 +307,8 @@ static void stick(const joystick_t *js, int *now)
 static void poll_gamecube(int *now)
 {
 	int chan;
-	PAD_ScanPads();
+	pad_polled = SDL_GetTicks();
+	if (PAD_ScanPads()) pad_answered = pad_polled;
 	for (chan = 0; chan < PAD_CHANMAX; chan++) {
 		u16 b = PAD_ButtonsHeld(chan);
 		int x = PAD_StickX(chan), y = PAD_StickY(chan);
@@ -319,7 +333,9 @@ static int poll_remotes(int *now)
 	for (chan = 0; chan < WPAD_MAX_WIIMOTES; chan++) {
 		u32 type, b;
 		WPADData *d;
-		if (WPAD_Probe(chan, &type) != WPAD_ERR_NONE) continue;
+		s32 r = WPAD_Probe(chan, &type);
+		if (r == WPAD_ERR_NONE || r == WPAD_ERR_NOT_READY) remotes++;
+		if (r != WPAD_ERR_NONE) continue;
 		d = WPAD_Data(chan);
 		b = WPAD_ButtonsHeld(chan);
 		if (b & (WPAD_BUTTON_HOME | WPAD_CLASSIC_BUTTON_HOME)) home = 1;
@@ -376,6 +392,7 @@ void port_input_poll(void)
 	int i, home;
 
 	memset(now, 0, sizeof(now));
+	remotes = 0;
 	poll_gamecube(now);
 	home = poll_remotes(now);
 	if (power_pressed) leave(1);
@@ -388,6 +405,15 @@ void port_input_poll(void)
 			port_push_key(vkey_sym[i], now[i]);
 		}
 	}
+}
+
+/* The game pauses while no controller is connected (src/keynames.h): a
+ * Wii Remote turns itself off after a while, and a button wakes it. */
+const char *port_controller_warning(void)
+{
+	if (SDL_GetTicks() - pad_polled > 100) port_input_poll();   /* not polled lately */
+	if (remotes || SDL_GetTicks() - pad_answered < 250) return NULL;
+	return "No controller: press a button on a Wii Remote.";
 }
 
 /* The game's prompts (src/keynames.h), for the controller used last. */

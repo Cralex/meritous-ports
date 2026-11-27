@@ -279,6 +279,30 @@ static s32 write_file(int chn, const char *name, u8 *buf, u32 size, u32 sector)
 	return r;
 }
 
+/* For the title screen: whether either slot holds a memory card, and
+ * whether that has changed since the last call.  CARD_ProbeEx asks the
+ * slot without mounting the card, so it's quick.  For a moment after a
+ * card goes in, it's busy (being identified, and can't be mounted yet):
+ * the slot then counts as it was, and the change shows once it's ready. */
+const char *port_save_warning(int *changed)
+{
+	static int last = -1;
+	int chn, slots = 0;
+	s32 r;
+	if (!card_ready) {
+		CARD_Init(GAMECODE, COMPANY);
+		card_ready = 1;
+	}
+	for (chn = 0; chn < 2; chn++) {
+		r = CARD_ProbeEx(chn, NULL, NULL);
+		if (r == CARD_ERROR_READY || (r == CARD_ERROR_BUSY && last >= 0 && (last & 1 << chn)))
+			slots |= 1 << chn;
+	}
+	*changed = last >= 0 && slots != last;
+	last = slots;
+	return slots ? NULL : "No memory card: the game can't be saved.";
+}
+
 int port_save_store(const char *name, const void *data, size_t len)
 {
 	u32 sector = 8192, size, seq = 0, old_seq;
@@ -308,7 +332,7 @@ int port_save_store(const char *name, const void *data, size_t len)
 
 	if (target < 0) {
 		if (!slot_ok[0] && !slot_ok[1])
-			show_notice("No memory card: the game was not saved.", "Insert a card in slot A or B and save again.");
+			show_notice("No memory card: the game was not saved.", "Put a card in slot A or B and save again.");
 		else {
 			snprintf(msg, sizeof(msg), "Saving needs %lu free blocks on a card.",
 			         (unsigned long)((DATA_OFF + len + sector - 1) / sector));
