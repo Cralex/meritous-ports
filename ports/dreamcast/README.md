@@ -64,6 +64,7 @@ A normal Meritous save is about 600 KB, almost all of it the dungeon exactly as 
 - A new dungeon is generated from a seed. Right after generation, the game serializes it with its own save functions into a 2 MB baseline kept in RAM.
 - A save serializes the current state the same way and stores only the seed and how the state differs from the baseline (runs copied from it, plus the bytes in between), compressed with zlib.
 - Continue regenerates the dungeon from the seed, rebuilds the baseline, and gives the reconstructed save to the game's unchanged load code. This takes about as long as starting a new game.
+- The regenerated dungeon must match the original exactly (the save holds its CRC-32), so a change to the generator would make older saves unloadable. When the checkpoint tiles were fixed (see [the ports README](../README.md)), the save format went from version 1 to 2: a version 1 save's dungeon is regenerated with the original checkpoint tiles, and the game keeps saving it as version 1, so every save loads in one pass.
 - The game's load code builds its lists (room connections, enemies, gems) back to front, so after a load they are put back in the saved order; otherwise the next save would no longer line up with the baseline and would be dozens of times larger.
 
 The disc's serial is fixed (`MERITOUS`; see `Makefile.dreamcast`). Flycast keeps a virtual VMU for each serial, and mkdcdisc's default serial changed with every build, which started each build with an empty VMU.

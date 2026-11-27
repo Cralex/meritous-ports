@@ -40,6 +40,10 @@ int DoRepeat = 0;
 
 int place_of_power = 0;
 
+/* Checkpoint tiles as the original game placed them (see MakeSpecialRooms);
+ * set only to regenerate the dungeon of a compact save made that way. */
+int legacy_checkpoints = 0;
+
 struct RoomConnection {
 	int x, y;
 	int x2, y2;
@@ -413,7 +417,8 @@ int GetVisited(int x, int y)
 	if (y < 0) return 0;
 	if (x >= map.w) return 0;
 	if (y >= map.h) return 0;
-	
+	if (GetRoom(x, y) < 0) return 0;   /* between rooms: not rooms[-1] */
+
 	return rooms[GetRoom(x, y)].visited;
 }
 
@@ -848,6 +853,31 @@ int RoomSize(int c_room)
 	return sqrt(rooms[c_room].w*rooms[c_room].w + rooms[c_room].h*rooms[c_room].h);
 }
 
+/* A checkpoint tile in the middle of a room, or, if a special tile (a save
+ * point, compass, upgrade or summon tile) is there, on the first plain
+ * floor square beside it.  The original game put it in the middle
+ * regardless, replacing the special tile, and also in the starting room
+ * (room 0, a checkpoint from the start), right where the player starts;
+ * a room that's already a checkpoint isn't given a tile here.  No random
+ * numbers are used, so the rest of the dungeon is as before. */
+static int PlainFloor(unsigned char t)
+{
+	return t == 12 || t == 18 || t == 19 || t == 20;
+}
+
+static void PlaceCheckpointTile(int room)
+{
+	static const int dx[9] = { 0, -1, 1, 0, 0, -1, 1, -1, 1 };
+	static const int dy[9] = { 0, 0, 0, -1, 1, -1, -1, 1, 1 };
+	int cx = rooms[room].x + rooms[room].w / 2, cy = rooms[room].y + rooms[room].h / 2, i;
+	for (i = 0; i < 9; i++) {
+		if (GetRoom(cx + dx[i], cy + dy[i]) == room && PlainFloor(Get(cx + dx[i], cy + dy[i]))) {
+			Put(cx + dx[i], cy + dy[i], 25, room);
+			return;
+		}
+	}
+}
+
 void MakeSpecialRooms()
 {
 	int i, j;
@@ -936,7 +966,10 @@ void MakeSpecialRooms()
                 
                 if (j >= 0) {
                     if (rooms[j].room_type == 0) {
-                        Put(rooms[j].x + rooms[j].w / 2, rooms[j].y + rooms[j].h / 2, 25, j);
+                        if (legacy_checkpoints)
+                            Put(rooms[j].x + rooms[j].w / 2, rooms[j].y + rooms[j].h / 2, 25, j);
+                        else if (!rooms[j].checkpoint)
+                            PlaceCheckpointTile(j);
                         rooms[j].checkpoint = 1;
                         break;
                     }

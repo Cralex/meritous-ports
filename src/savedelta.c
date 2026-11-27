@@ -17,7 +17,7 @@
 //   save to the game's own load functions.
 //
 //   File layout (little-endian):
-//     "MRSD" version(1) 0 0 0, seed, baseline length, baseline CRC-32,
+//     "MRSD" version (1 or 2, see SD_VERSION) 0 0 0, seed, baseline length, baseline CRC-32,
 //     save length, save CRC-32, compressed length, then the compressed ops.
 //   Each op is: literal count (varint), the literal bytes, then where the
 //   copy starts relative to where the previous one ended plus the literals
@@ -46,7 +46,12 @@ void FWChar(unsigned char i);
 void WriteMapData(void);
 void WriteCreatureData(void);
 
-#define SD_VERSION   1
+/* Version 1: the dungeon was generated with the original game's checkpoint
+ * tiles (legacy_checkpoints in mapgen.c); 2: with the fixed ones.  A save
+ * keeps the version its dungeon was generated with, so loading regenerates
+ * the same dungeon (its CRC must match) in one pass. */
+#define SD_VERSION   2
+extern int legacy_checkpoints;
 #define HEADER_LEN   32
 #define BLOCK        16           /* baseline blocks indexed for matching */
 #define HASH_BITS    17
@@ -73,6 +78,7 @@ void sd_test_seed(unsigned int s)
 
 void sd_new_game(void)
 {
+	legacy_checkpoints = 0;   /* new games get the fixed checkpoint tiles */
 	seed = (unsigned int)rand() ^ ((unsigned int)SDL_GetTicks() << 16);
 	if (test_seed_set) seed = test_seed;
 	srand(seed);
@@ -340,7 +346,7 @@ int sd_close_write(const char *name)
 		file = malloc(HEADER_LEN + zout_len);
 		if (file != NULL) {
 			memcpy(file, "MRSD", 4);
-			file[4] = SD_VERSION; file[5] = file[6] = file[7] = 0;
+			file[4] = legacy_checkpoints ? 1 : SD_VERSION; file[5] = file[6] = file[7] = 0;
 			put32(file + 8, seed);
 			put32(file + 12, base_len);
 			put32(file + 16, base_crc);
@@ -430,7 +436,7 @@ int sd_open_read(const char *name)
 
 	file_data = port_save_load(name, &len);
 	if (file_data == NULL) return -1;
-	if (len < HEADER_LEN || memcmp(file_data, "MRSD", 4) != 0 || file_data[4] != SD_VERSION) {
+	if (len < HEADER_LEN || memcmp(file_data, "MRSD", 4) != 0 || file_data[4] < 1 || file_data[4] > SD_VERSION) {
 		fprintf(stderr, "%s is not a saved game this version can read.\n", name);
 		goto fail;
 	}
@@ -444,6 +450,7 @@ int sd_open_read(const char *name)
 		goto fail;
 	}
 	fprintf(stderr, "load: seed %lu, regenerating the dungeon\n", get32(file_data + 8));
+	legacy_checkpoints = file_data[4] == 1;   /* kept while this game is played */
 	if (!regenerate(get32(file_data + 8))) goto fail;
 	fprintf(stderr, "load: baseline %lu bytes, CRC %s\n", (unsigned long)base_len,
 	        base_crc == want_base_crc ? "matches" : "differs");
