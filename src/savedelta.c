@@ -429,6 +429,20 @@ static int regenerate(unsigned int s)
 	return base != NULL;
 }
 
+static int start_decoding(unsigned long comp_len)
+{
+	memset(&zi, 0, sizeof(zi));
+	if (inflateInit(&zi) != Z_OK) return -1;
+	zi.next_in = file_data + HEADER_LEN;
+	zi.avail_in = comp_len;
+	ibuf_pos = ibuf_len = 0;
+	phase = 0;
+	prev_end = 0;
+	dec_len = 0;
+	dec_crc = crc32(0L, Z_NULL, 0);
+	return 0;
+}
+
 int sd_open_read(const char *name)
 {
 	size_t len;
@@ -459,15 +473,22 @@ int sd_open_read(const char *name)
 		goto fail;
 	}
 
-	memset(&zi, 0, sizeof(zi));
-	if (inflateInit(&zi) != Z_OK) goto fail;
-	zi.next_in = file_data + HEADER_LEN;
-	zi.avail_in = comp_len;
-	ibuf_pos = ibuf_len = 0;
-	phase = 0;
-	prev_end = 0;
-	dec_len = 0;
-	dec_crc = crc32(0L, Z_NULL, 0);
+	/* Decode the whole save once, checking its length and CRC, before the
+	 * game builds anything from it: a damaged save is refused here rather
+	 * than read as garbage.  Then start again for the real read. */
+	if (start_decoding(comp_len) != 0) goto fail;
+	{
+		size_t i;
+		for (i = 0; i < dec_total; i++)
+			if (sd_getc() < 0) break;
+		inflateEnd(&zi);
+		if (i < dec_total || dec_crc != want_crc) {
+			fprintf(stderr, "%s is damaged (%lu of %lu bytes read back).\n", name,
+			        (unsigned long)i, (unsigned long)dec_total);
+			goto fail;
+		}
+	}
+	if (start_decoding(comp_len) != 0) goto fail;
 	return 0;
 
 fail:

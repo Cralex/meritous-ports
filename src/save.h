@@ -36,7 +36,7 @@ int FRInt();
 extern int game_load;
 
 void SaveGame(char *);
-void LoadGame(char *);
+int LoadGame(char *);   // 0, or -1 if the save can't be loaded
 void CloseFile();
 
 int IsSaveFile();

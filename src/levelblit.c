@@ -377,6 +377,40 @@ void DummyEventPoll()
 
 int DungeonPlay(char *fname);
 
+void ClearInput();
+
+/* Says the saved game couldn't be loaded, until the player confirms; the
+ * title screen then comes back, so a new game can be started. */
+static void LoadFailedScreen(void)
+{
+	static char line1[] = "The saved game could not be loaded.";
+	static char line2[] = "It may be damaged.";
+	SDL_Event e;
+	int done = 0;
+
+	memset(screen->pixels, 0, 640*480);
+	DrawRect(140, 200, 360, 80, 80);
+	DrawRect(142, 202, 356, 76, 20);
+	draw_text(320 - (int)strlen(line1) * 4, 214, line1, 255);
+	draw_text(320 - (int)strlen(line2) * 4, 230, line2, 200);
+	draw_text(320 - (int)strlen(TXT_CONFIRM) * 4, 256, TXT_CONFIRM, 255);
+	VideoUpdate();
+	ClearInput();
+	while (!done) {
+		while (SDL_PollEvent(&e)) {
+			if (e.type == SDL_QUIT) {
+				voluntary_exit = 1;
+				done = 1;
+			}
+			if (e.type == SDL_KEYDOWN && (e.key.keysym.sym == SDLK_RETURN
+			    || e.key.keysym.sym == SDLK_SPACE || e.key.keysym.sym == SDLK_ESCAPE))
+				done = 1;
+		}
+		SDL_Delay(20);
+	}
+	ClearInput();
+}
+
 Uint8 Uint8_Bound(int c)
 {
 	if (c<0) return 0;
@@ -687,7 +721,12 @@ int main(int argc, char **argv)
 			SDL_FreeSurface(title);
 			SDL_FreeSurface(title_pr);
 			if ((option == 0) && can_continue) {
-				DungeonPlay("SaveFile.sav");
+				if (DungeonPlay("SaveFile.sav") < 0) {
+					/* The save couldn't be loaded: no game to clean up. */
+					on_title = 1;
+					game_load = 0;
+					continue;
+				}
 			} else {
 				if (option == (0 + can_continue)) {
 					training = 0;
@@ -842,8 +881,9 @@ int DungeonPlay(char *fname)
 
 	expired_ms = 0;
 	LoadingScreen(0, 0.0);
-	if (fname[0] != 0) {
-		LoadGame(fname);
+	if (fname[0] != 0 && LoadGame(fname) != 0) {
+		LoadFailedScreen();
+		return -1;   /* nothing was built: back to the title screen */
 	}
 
 #ifdef MERITOUS_COMPACT_SAVE

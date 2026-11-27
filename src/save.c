@@ -33,6 +33,12 @@
 #include "savedelta.h"
 
 gzFile Filefp;
+
+#ifndef MERITOUS_COMPACT_SAVE
+/* A save being loaded, read whole into memory (see ReadWholeSave). */
+static unsigned char *load_buf = NULL;
+static size_t load_len = 0, load_pos = 0;
+#endif
 int game_load = 0;
 
 unsigned char lchar;
@@ -59,14 +65,15 @@ unsigned char FRChar()
 	unsigned char c;
 #ifdef MERITOUS_COMPACT_SAVE
 	return (unsigned char)sd_getc();
-#endif
-	c = gzgetc(Filefp);
+#else
+	c = load_pos < load_len ? load_buf[load_pos++] : 0xFF;
 	c ^= 0x55;
 	c ^= fpos & 0xFF;
 
 	lchar = c;
 	fpos++;
 	return c;
+#endif
 }
 
 void FWInt(int val)
@@ -149,7 +156,45 @@ void SaveGame(char *filename)
 #endif
 }
 
-void LoadGame(char *filename)
+#ifndef MERITOUS_COMPACT_SAVE
+/* Reads a gzip save whole into memory (about 2 MB), so that zlib checks
+ * its length and CRC before the game uses any of it: 1 if it's whole.  It
+ * is read from the card or disk only once. */
+static int ReadWholeSave(char *filename)
+{
+	size_t cap = 2 << 20;
+	int n = 0, err = Z_OK;
+	gzFile f = gzopen(filename, "rb");
+
+	if (f == NULL) return 0;
+	load_buf = malloc(cap);
+	load_len = load_pos = 0;
+	while (load_buf != NULL && (n = gzread(f, load_buf + load_len, (unsigned)(cap - load_len))) > 0) {
+		load_len += n;
+		if (load_len == cap) {
+			unsigned char *b = realloc(load_buf, cap += 1 << 20);
+			if (b == NULL) free(load_buf);
+			load_buf = b;
+		}
+	}
+	gzerror(f, &err);
+	gzclose(f);
+	if (load_buf == NULL || n != 0 || err != Z_OK) {
+		free(load_buf);
+		load_buf = NULL;
+		load_len = 0;
+		return 0;
+	}
+	return 1;
+}
+#endif
+
+void CloseFile();
+
+/* Opens a saved game: 0 if it can be loaded, else -1 (with nothing
+ * loaded, and a reason in the log).  The whole save is checked first, so
+ * a damaged one is refused before the game builds anything from it. */
+int LoadGame(char *filename)
 {
 	unsigned char parity;
 	fpos = 0;
@@ -158,18 +203,23 @@ void LoadGame(char *filename)
 #ifdef MERITOUS_COMPACT_SAVE
 	/* Regenerates the saved game's dungeon first (savedelta.c). */
 	if (sd_open_read(filename) != 0) {
-		fprintf(stderr, "Could not load %s\nAborting\n", filename);
-		exit(2);
+		fprintf(stderr, "Could not load %s\n", filename);
+		return -1;
 	}
 #else
-	Filefp = gzopen(filename, "rb");
+	if (!ReadWholeSave(filename)) {
+		fprintf(stderr, "Could not load %s: it's missing or damaged\n", filename);
+		return -1;
+	}
 #endif
 	parity = FRChar();
 	if (parity != 0x7C) {
-		fprintf(stderr, "Parity byte in error (%x != 0x7C)\nAborting\n", parity);
-		exit(2);
+		fprintf(stderr, "Parity byte in error (%x != 0x7C)\n", parity);
+		CloseFile();
+		return -1;
 	}
 	game_load = 1;
+	return 0;
 }
 
 void CloseFile()
@@ -177,7 +227,9 @@ void CloseFile()
 #ifdef MERITOUS_COMPACT_SAVE
 	sd_close_read();
 #else
-	gzclose(Filefp);
+	free(load_buf);
+	load_buf = NULL;
+	load_len = load_pos = 0;
 #endif
 }
 
