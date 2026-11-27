@@ -3,3 +3,7 @@ build-dos/
 build-dc/
 build-mac/
 build-gc/
+
+# The game's music can't be redistributed (see dat/m/README.md).
+dat/m/*
+!dat/m/README.md
