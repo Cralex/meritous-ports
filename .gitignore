@@ -2,3 +2,4 @@ build-dos/
 .DS_Store
 build-dc/
 build-mac/
+build-gc/
