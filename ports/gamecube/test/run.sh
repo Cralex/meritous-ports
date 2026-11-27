@@ -14,7 +14,8 @@
 # saves; its memory cards are kept between runs, so one run can save and
 # the next continue.  DOLPHIN sets the Dolphin program (default: the macOS
 # app in /Applications); TIMEOUT (seconds, default 300) stops a run that
-# hangs.
+# hangs; DOLPHIN_ARGS adds options (such as -C settings) to the Dolphin
+# command line.
 set -e
 cd "$(dirname "$0")/../../.."
 SCRIPT=$1
@@ -53,7 +54,7 @@ INI
 rm -rf "$U/Logs" "$U/Dump" "$OUT"
 mkdir -p "$OUT"
 
-"$DOLPHIN" -u "$U" -b ${DOLPHIN_VIDEO:+-v "$DOLPHIN_VIDEO"} -e build-gc/meritous-test.dol >/dev/null 2>&1 &
+"$DOLPHIN" -u "$U" -b ${DOLPHIN_VIDEO:+-v "$DOLPHIN_VIDEO"} $DOLPHIN_ARGS -e build-gc/meritous-test.dol >/dev/null 2>&1 &
 PID=$!
 n=0
 while kill -0 $PID 2>/dev/null; do

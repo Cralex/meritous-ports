@@ -15,6 +15,7 @@ The game code in `src/` is shared with the original SDL version. It still calls 
 - Compact saved games (`savedelta.c`), compiled in only with `MERITOUS_COMPACT_SAVE`, as on the Dreamcast and GameCube. Other builds save as before. See [the Dreamcast README](dreamcast/README.md#saving).
 - Prompts that name keys come from `keynames.h`, so a build can name gamepad buttons instead (`MERITOUS_DREAMCAST_BUTTONS`). Other builds show the original text.
 - Fixes for problems that matter on a 16 MB machine, or when a dungeon is generated again from its seed. Each new game leaked the room connections of failed generation attempts (about 250 KB), reloaded the monster sprites, and dropped the previous game's enemy-location lists. The room-distance cache was never cleared, so it kept growing, and later games in a session used distances from earlier dungeons. The "place of power" search started from the previous dungeon's room.
+- The checkpoint map (when teleporting) read `rooms[-1]` for every square outside a room, and when no checkpoint was in view it treated those squares as the selected checkpoint, so on some builds the empty background flashed. It now skips squares outside rooms.
 
 ## Layout
 
