@@ -71,18 +71,18 @@ CODE_OBJ   = $(GAME_OBJ) $(COMMON_OBJ) $(SHIM_OBJ) $(B)/libxmp.a $(B)/libz.a
 SHIM_HDR   = $(wildcard $(C)/shim/*.h) $(wildcard $(NDS)/shim/*.h)
 
 # The game's data, packed into one archive and linked into the program (as
-# on the GameCube): dat/, with the GameCube's help file (the same buttons,
-# near enough for a prototype).  Built in, rather than read from the ROM's
-# file system, so it doesn't depend on how the ROM was started.
+# on the GameCube): dat/, with the DSi's help file (ports/nds/helpfile.txt:
+# 31 columns, naming the DS's buttons).  Built in, rather than read from the
+# ROM's file system, so it doesn't depend on how the ROM was started.
 DATA_FILES = $(filter-out dat/d/helpfile.txt,$(shell find dat -type f | sort))
-PAK_ARGS   = $(foreach f,$(DATA_FILES),$(f)=$(f)) dat/d/helpfile.txt=ports/gamecube/helpfile.txt
+PAK_ARGS   = $(foreach f,$(DATA_FILES),$(f)=$(f)) dat/d/helpfile.txt=$(NDS)/helpfile.txt
 NDSTOOL_ARGS = -7 $(CALICO)/bin/ds7_maine.elf -b $(CALICO)/share/nds-icon.bmp \
                "Meritous;DSi prototype;GPL v3 or later"
 
 .PHONY: all test-nds clean
 all: $(B)/meritous.nds
 
-$(B)/pak/data.pak: $(DATA_FILES) ports/gamecube/helpfile.txt ports/gamecube/mkpak.py
+$(B)/pak/data.pak: $(DATA_FILES) $(NDS)/helpfile.txt ports/gamecube/mkpak.py
 	@mkdir -p $(dir $@)
 	python3 ports/gamecube/mkpak.py $@ $(PAK_ARGS)
 

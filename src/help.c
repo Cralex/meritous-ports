@@ -28,6 +28,10 @@
 
 #include "levelblit.h"
 
+#ifdef MERITOUS_PORT_HUD
+void port_help_frame(int cursor_row);
+#endif
+
 struct help_line {
 	char *t;
 };
@@ -125,6 +129,11 @@ void DisplayHelp()
 	my_line = my_cursor - 19;
 	if (my_line < 0) my_line = 0;
 	if (my_line >= (current_sec->lines)) my_line = current_sec->lines - 1;
+#ifdef MERITOUS_PORT_HUD
+	/* A port with screens too small for the help box can take its text
+	 * (draw_text calls port_text) and lay it out itself. */
+	port_help_frame(my_cursor - my_line);
+#endif
 	for (i = 0; i < 2; i++) {
 		draw_text(23+i, 40+(my_cursor - my_line)*10, "->", 255);
 		draw_text(599+i, 40+(my_cursor - my_line)*10, "<-", 255);

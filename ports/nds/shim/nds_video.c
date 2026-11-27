@@ -65,6 +65,20 @@ SDL_Surface *SDL_SetVideoMode(int width, int height, int bpp, Uint32 flags)
 
 static int capturing = 0;          /* text drawn from now on in this frame may be taken (port_text) */
 
+/* The help file (DisplayHelp in help.c): 40 rows of the current section,
+ * taken as they're drawn and laid out over both screens (draw_help). */
+#define HELP_ROWS 40
+static int help_frame = 0, help_cursor = 0;
+static struct { char s[40]; u8 col, centred; } help_row[HELP_ROWS];
+
+void port_help_frame(int cursor_row)
+{
+	int i;
+	help_frame = 1;
+	help_cursor = cursor_row;
+	for (i = 0; i < HELP_ROWS; i++) help_row[i].s[0] = 0;
+}
+
 /* Called by the game (MERITOUS_PORT_HUD) as it starts drawing a frame of
  * play, with the status display in its usual place: the frame goes on the
  * screens as play, and text drawn over the play area from now on is taken
@@ -108,6 +122,18 @@ extern int tele_select;
 int port_text(int x, int y, const char *str, unsigned char col)
 {
 	int len, i;
+	if (help_frame) {
+		/* Rows at y 40 + 10 i: text from x 40, titles centred; the cursor's
+		 * arrows (at the box's edges) are left out. */
+		int row = (y - 40) / 10;
+		if (strcmp(str, "->") == 0 || strcmp(str, "<-") == 0) return 1;
+		if (row >= 0 && row < HELP_ROWS) {
+			snprintf(help_row[row].s, sizeof(help_row[row].s), "%s", str);
+			help_row[row].col = col;
+			help_row[row].centred = x != 40;
+		}
+		return 1;
+	}
 	if (!capturing) return 0;
 	if (x == 22 && y == 33) {                       /* the boss's name (DrawBossHP) */
 		snprintf(boss_name, sizeof(boss_name), "%s", str);
@@ -247,13 +273,14 @@ static void draw_artifacts(void)
  * 255 is the colour, lower values blend it with what's beneath. */
 extern unsigned char font_data[128][8][8];
 
-static void draw_string(int x, int y, const char *s, u8 col)
+static void draw_string_in(u8 *buf, int x, int y, const char *s, u8 col)
 {
 	int px, py;
 	for (; *s; s++, x += 8) {
 		const unsigned char (*g)[8] = font_data[*s & 127];
+		if (x < 0 || x > DS_W - 8 || y < 0 || y > DS_H - 8) continue;
 		for (py = 0; py < 8; py++) {
-			u8 *d = bottom + (y + py) * DS_W + x;
+			u8 *d = buf + (y + py) * DS_W + x;
 			for (px = 0; px < 8; px++) {
 				int a = g[px][py];
 				if (a == 255) d[px] = col;
@@ -261,6 +288,11 @@ static void draw_string(int x, int y, const char *s, u8 col)
 			}
 		}
 	}
+}
+
+static void draw_string(int x, int y, const char *s, u8 col)
+{
+	draw_string_in(bottom, x, y, s, col);
 }
 
 /* The PSI circuit bar, as the game draws it (DrawCircuit), w pixels long
@@ -447,6 +479,30 @@ static void map_bottom(void)
 	}
 }
 
+/* The help file over both screens, as one page: rows 0-20 on the top
+ * screen and 21-39 on the bottom, 9 pixels apart, in the help box's
+ * colours; the cursor's row is marked by a bar rather than arrows. */
+static u8 top8[DS_W * DS_H] __attribute__((aligned(32)));    /* the top screen, composed in 8 bits */
+
+static void draw_help(void)
+{
+	u16 *dst = (u16 *)bgGetGfxPtr(top_bg);
+	int i;
+	memset(top8, 60, sizeof(top8));
+	memset(bottom, 60, sizeof(bottom));
+	for (i = 0; i < HELP_ROWS; i++) {
+		u8 *buf = i < 21 ? top8 : bottom;
+		int y = 2 + (i < 21 ? i : i - 21) * 9, len = strlen(help_row[i].s);
+		int x = help_row[i].centred ? (DS_W - len * 8) / 2 : 4;
+		if (i == help_cursor) {
+			int r;
+			for (r = y - 1; r < y + 9 && r < DS_H; r++) memset(buf + r * DS_W, 20, DS_W);
+		}
+		draw_string_in(buf, x, y, help_row[i].s, help_row[i].col);
+	}
+	for (i = 0; i < DS_W * DS_H; i++) dst[i] = pal15[top8[i]];
+}
+
 static void compose_status(void)
 {
 	int i;
@@ -511,15 +567,18 @@ void SDL_UpdateRect(SDL_Surface *s, Sint32 x, Sint32 y, Uint32 w, Uint32 h)
 	if (s != screen) return;
 
 	t0 = nds_usec();
-	if (play_frame && map_enabled) map_top();
+	if (help_frame) draw_help();
+	else if (play_frame && map_enabled) map_top();
 	else {
 		half_size(64, 48);
 		if (play_frame && n_texts) draw_ellipses();
 	}
 	half_us += nds_usec() - t0;
-	/* The bottom screen changes slowly: it's updated every other frame. */
-	if (port_frames_shown & 1) {
-		if (play_frame && map_enabled) {
+	/* The bottom screen changes slowly: it's updated every other frame
+	 * (the help file's both screens are drawn together, every frame). */
+	if (help_frame || (port_frames_shown & 1)) {
+		if (help_frame) { }
+		else if (play_frame && map_enabled) {
 			map_bottom();
 			if (n_texts) draw_panel();
 		} else if (play_frame) compose_status();
@@ -528,6 +587,7 @@ void SDL_UpdateRect(SDL_Surface *s, Sint32 x, Sint32 y, Uint32 w, Uint32 h)
 		dmaCopy(bottom, bgGetGfxPtr(bottom_bg), sizeof(bottom));
 	}
 	play_frame = 0;
+	help_frame = 0;
 	texts_clear();
 	t1 = nds_usec();
 	nds_mix_frame();
