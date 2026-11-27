@@ -51,7 +51,7 @@ LIBS    = -L$(LIBOGC)/lib/cube -logc -lm
 
 GAME_SRC   = levelblit mapgen demon gamemap tiles save savedelta help audio boss ending gamepad
 COMMON_SRC = events surface mixer image test
-SHIM_SRC   = gc_sys gc_video gc_audio gc_save
+SHIM_SRC   = gc_sys gc_common gc_video gc_audio gc_save
 XMP_SRC    = virtual format period player read_event misc dataio lfo scan control \
              filter effects flow mixer mix_all load_helpers load filetype hio smix \
              memio rng loaders/common loaders/sample loaders/xm_load \

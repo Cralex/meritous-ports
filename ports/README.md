@@ -8,12 +8,13 @@ This directory holds ports of Meritous to systems that have no SDL 1.2:
 | Sega Dreamcast (KallistiOS) | [`dreamcast/`](dreamcast/README.md) | `ports/dreamcast/build.sh` | `build-dc/meritous.cdi` |
 | Classic Mac OS, PowerPC (Retro68) | [`macos/`](macos/README.md) | `ports/macos/build.sh` | `build-mac/Meritous.dsk` |
 | Nintendo GameCube (devkitPPC, libogc) | [`gamecube/`](gamecube/README.md) | `ports/gamecube/build.sh` | `build-gc/meritous.dol` |
+| Nintendo Wii (devkitPPC, libogc) | [`wii/`](wii/README.md) | `ports/wii/build.sh` | `build-wii/meritous-wii.zip` |
 
 The game code in `src/` is shared with the original SDL version. It still calls SDL 1.2, SDL_image, SDL_mixer and zlib; each port supplies those calls. The changes to it are:
 
 - Data file names shortened to 8.3 (see [the DOS README](dos/README.md#83-file-names)).
 - Compact saved games (`savedelta.c`), compiled in only with `MERITOUS_COMPACT_SAVE`, as on the Dreamcast and GameCube. Other builds save as before. See [the Dreamcast README](dreamcast/README.md#saving).
-- Prompts that name keys come from `keynames.h`, so a build can name gamepad buttons instead (`MERITOUS_DREAMCAST_BUTTONS`). Other builds show the original text.
+- Prompts that name keys come from `keynames.h`, so a build can name gamepad buttons instead (`MERITOUS_DREAMCAST_BUTTONS`), or ask the port for the buttons of the controller in use (`MERITOUS_PORT_KEYNAMES`, on the Wii). The prompts pass the names as `%s` arguments. Other builds show the original text.
 - Fixes for problems that matter on a 16 MB machine, or when a dungeon is generated again from its seed. Each new game leaked the room connections of failed generation attempts (about 250 KB), reloaded the monster sprites, and dropped the previous game's enemy-location lists. The room-distance cache was never cleared, so it kept growing, and later games in a session used distances from earlier dungeons. The "place of power" search started from the previous dungeon's room.
 - The checkpoint map (when teleporting) read `rooms[-1]` for every square outside a room, and when no checkpoint was in view it treated those squares as the selected checkpoint, so on some builds the empty background flashed. It now skips squares outside rooms.
 
@@ -30,7 +31,10 @@ ports/
 ├── dreamcast/
 │   └── shim/          Dreamcast backend: framebuffer, AICA stream, controllers
 ├── gamecube/
-│   ├── shim/          GameCube backend: YUV framebuffer, audio DMA, controllers, memory cards
+│   ├── shim/          GameCube backend: graphics chip, audio DMA, controllers, memory cards
+│   └── test/          Dolphin test runner
+├── wii/
+│   ├── shim/          Wii backend (with the GameCube's screen and sound): Wii controllers, SD/USB saves
 │   └── test/          Dolphin test runner
 └── macos/
     ├── shim/          classic Mac OS backend: screen memory, Sound Manager, keyboard
@@ -61,7 +65,7 @@ Third-party code, all unmodified:
 
 ## Scripted testing
 
-Every port can run a script of timed commands, so it can be checked in an emulator without anyone at the controls. How the script is found differs: the `MERITOUS_SCRIPT` variable on DOS, a `TEST.TXT` on the disc on the Dreamcast, a `TEST.TXT` in the game's folder on the Mac, a `TEST.TXT` built into a test build on the GameCube. Each line is `<ms> <command> [<key>]`, timed from start-up:
+Every port can run a script of timed commands, so it can be checked in an emulator without anyone at the controls. How the script is found differs: the `MERITOUS_SCRIPT` variable on DOS, a `TEST.TXT` on the disc on the Dreamcast, a `TEST.TXT` in the game's folder on the Mac, a `TEST.TXT` built into a test build on the GameCube and Wii. Each line is `<ms> <command> [<key>]`, timed from start-up:
 
 | Line | Action |
 |---|---|

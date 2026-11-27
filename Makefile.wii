@@ -1,0 +1,159 @@
+#
+#   Makefile.wii - build Meritous for the Wii with devkitPPC and libogc.
+#
+#   make -f Makefile.wii          builds build-wii/meritous-wii.zip: the
+#                                 apps/meritous folder for the Homebrew
+#                                 Channel (boot.dol, meta.xml, icon.png)
+#   make -f Makefile.wii dol      builds only build-wii/boot.dol
+#   make -f Makefile.wii test-dol TEST_SCRIPT=path/to/TEST.TXT
+#                                 builds build-wii/meritous-test.dol, which
+#                                 runs the script
+#   make -f Makefile.wii clean
+#
+#   The screen, sound, built-in data and timing are the GameCube port's
+#   (ports/gamecube/shim); ports/wii/shim has the rest.  Run it with
+#   devkitPro installed (DEVKITPRO set), or use ports/wii/build.sh, which
+#   runs it in the devkitpro/devkitppc Docker image.  See
+#   ports/wii/README.md.
+#
+ifeq ($(DEVKITPRO),)
+$(error DEVKITPRO is not set: install devkitPro's wii-dev, or use ports/wii/build.sh)
+endif
+
+DEVKITPPC ?= $(DEVKITPRO)/devkitPPC
+CC      = $(DEVKITPPC)/bin/powerpc-eabi-gcc
+AR      = $(DEVKITPPC)/bin/powerpc-eabi-gcc-ar
+ELF2DOL = $(DEVKITPRO)/tools/bin/elf2dol
+BIN2S   = $(DEVKITPRO)/tools/bin/bin2s
+LIBOGC  = $(DEVKITPRO)/libogc
+
+B   = build-wii
+C   = ports/common
+GC  = ports/gamecube
+WII = ports/wii
+TP  = $(C)/third_party
+
+MACHDEP = -DGEKKO -mrvl -mcpu=750 -meabi -mhard-float
+# gnu17: the game declares functions as f() and calls them with arguments,
+# which C23 rejects.  -fsigned-char: the game was written for x86, where
+# char is signed; on PowerPC it is unsigned by default.
+CFLAGS_BASE = $(MACHDEP) -O2 -std=gnu17 -fno-strict-aliasing -fsigned-char -I$(LIBOGC)/include
+# The Wii saves to an SD card or USB drive, so it uses the game's normal
+# saves.  MERITOUS_PORT_KEYNAMES: prompts name the buttons of the
+# controller used last (src/keynames.h, port_key_text in wii_sys.c).
+# MERITOUS_DREAMCAST_BUTTONS: Start (+) on the title screen selects the
+# option, as on the other consoles.
+CFLAGS_GAME = $(CFLAGS_BASE) -Wno-unused-variable -Wno-unused-but-set-variable \
+              -I$(C)/shim -I$(TP)/zlib -include $(WII)/shim/wii_compat.h \
+              -DMERITOUS_PORT_KEYNAMES -DMERITOUS_DREAMCAST_BUTTONS
+CFLAGS_COMMON = $(CFLAGS_BASE) -Wno-unused-function -I$(C)/shim -I$(TP)/stb -I$(TP)/zlib \
+              -I$(TP)/libxmp-lite/include/libxmp-lite -DLIBXMP_STATIC -include $(WII)/shim/wii_compat.h
+CFLAGS_SHIM = $(CFLAGS_BASE) -I$(C)/shim -I$(GC)/shim -I$(WII)/shim -I$(TP)/stb -I$(TP)/zlib -Isrc \
+              -DMERITOUS_PORT_KEYNAMES
+CFLAGS_XMP  = $(CFLAGS_BASE) -w -DLIBXMP_CORE_PLAYER -DLIBXMP_CORE_DISABLE_IT \
+              -DLIBXMP_STATIC -I$(TP)/libxmp-lite/include/libxmp-lite -I$(TP)/libxmp-lite/src
+CFLAGS_ZLIB = $(CFLAGS_BASE) -w -DHAVE_UNISTD_H
+LIBS    = -L$(LIBOGC)/lib/wii -lwiiuse -lbte -lfat -logc -lm
+
+GAME_SRC   = levelblit mapgen demon gamemap tiles save help audio boss ending gamepad
+COMMON_SRC = events surface mixer image test
+GC_SRC     = gc_common gc_video gc_audio
+WII_SRC    = wii_sys
+XMP_SRC    = virtual format period player read_event misc dataio lfo scan control \
+             filter effects flow mixer mix_all load_helpers load filetype hio smix \
+             memio rng loaders/common loaders/sample loaders/xm_load \
+             loaders/mod_load loaders/s3m_load
+ZLIB_SRC   = adler32 compress crc32 deflate inflate inffast inftrees trees zutil \
+             gzlib gzread gzwrite gzclose
+
+GAME_OBJ   = $(addprefix $(B)/game/,$(addsuffix .o,$(GAME_SRC)))
+COMMON_OBJ = $(addprefix $(B)/common/,$(addsuffix .o,$(COMMON_SRC)))
+SHIM_OBJ   = $(addprefix $(B)/shim/,$(addsuffix .o,$(GC_SRC) $(WII_SRC)))
+XMP_OBJ    = $(addprefix $(B)/xmp/,$(addsuffix .o,$(XMP_SRC)))
+ZLIB_OBJ   = $(addprefix $(B)/zlib/,$(addsuffix .o,$(ZLIB_SRC)))
+CODE_OBJ   = $(GAME_OBJ) $(COMMON_OBJ) $(SHIM_OBJ) $(B)/libxmp.a $(B)/libz.a
+SHIM_HDR   = $(wildcard $(C)/shim/*.h) $(wildcard $(GC)/shim/*.h) $(wildcard $(WII)/shim/*.h)
+
+# The game's data, packed into one archive and linked into the program:
+# dat/, with the help file that names the controllers' buttons.
+DATA_FILES = $(filter-out dat/d/helpfile.txt,$(shell find dat -type f | sort))
+PAK_ARGS   = $(foreach f,$(DATA_FILES),$(f)=$(f)) dat/d/helpfile.txt=$(WII)/helpfile.txt
+APP        = $(B)/apps/meritous
+
+.PHONY: all dol test-dol clean
+all: $(B)/meritous-wii.zip
+dol: $(B)/boot.dol
+
+# The game's main() becomes meritous_main(), run by wii_sys.c in a thread
+# with a large stack.
+$(B)/game/levelblit.o: src/levelblit.c $(WII)/shim/wii_compat.h src/keynames.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_GAME) -Dmain=meritous_main -c -o $@ $<
+
+$(B)/game/%.o: src/%.c $(WII)/shim/wii_compat.h src/keynames.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_GAME) -c -o $@ $<
+
+$(B)/common/%.o: $(C)/shim/%.c $(SHIM_HDR)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_COMMON) -c -o $@ $<
+
+$(B)/shim/%.o: $(GC)/shim/%.c $(SHIM_HDR)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_SHIM) -c -o $@ $<
+
+$(B)/shim/%.o: $(WII)/shim/%.c $(SHIM_HDR) src/keynames.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_SHIM) -c -o $@ $<
+
+$(B)/xmp/%.o: $(TP)/libxmp-lite/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_XMP) -c -o $@ $<
+
+$(B)/zlib/%.o: $(TP)/zlib/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_ZLIB) -c -o $@ $<
+
+$(B)/libxmp.a: $(XMP_OBJ)
+	rm -f $@; $(AR) rcs $@ $^
+
+$(B)/libz.a: $(ZLIB_OBJ)
+	rm -f $@; $(AR) rcs $@ $^
+
+# The archive becomes data_pak[] (bin2s names the symbol after the file).
+$(B)/pak/data.pak: $(DATA_FILES) $(WII)/helpfile.txt $(GC)/mkpak.py
+	@mkdir -p $(dir $@)
+	python3 $(GC)/mkpak.py $@ $(PAK_ARGS)
+
+$(B)/pak/data_pak.o: $(B)/pak/data.pak
+	cd $(B)/pak && $(BIN2S) -a 32 data.pak > data_pak.s
+	$(CC) $(MACHDEP) -x assembler-with-cpp -c -o $@ $(B)/pak/data_pak.s
+
+$(B)/meritous.elf: $(CODE_OBJ) $(B)/pak/data_pak.o
+	$(CC) $(MACHDEP) -Wl,-Map,$(B)/meritous.map -o $@ $(GAME_OBJ) $(COMMON_OBJ) $(SHIM_OBJ) \
+		$(B)/pak/data_pak.o $(B)/libxmp.a $(B)/libz.a $(LIBS)
+
+$(B)/boot.dol: $(B)/meritous.elf
+	$(ELF2DOL) $< $@
+
+# The Homebrew Channel's folder: the program, its description and icon.
+$(B)/meritous-wii.zip: $(B)/boot.dol $(WII)/meta.xml $(WII)/mkicon.py dat/i/title.png
+	rm -rf $(B)/apps $@
+	mkdir -p $(APP)
+	cp $(B)/boot.dol $(WII)/meta.xml $(APP)/
+	python3 $(WII)/mkicon.py dat/i/title.png $(APP)/icon.png
+	cd $(B) && zip -qr meritous-wii.zip apps
+
+# A build that also runs a test script, packed in as TEST.TXT
+# (see ports/README.md, scripted testing).
+test-dol: $(CODE_OBJ)
+	@mkdir -p $(B)/test-pak
+	python3 $(GC)/mkpak.py $(B)/test-pak/data.pak $(PAK_ARGS) TEST.TXT=$(TEST_SCRIPT)
+	cd $(B)/test-pak && $(BIN2S) -a 32 data.pak > data_pak.s
+	$(CC) $(MACHDEP) -x assembler-with-cpp -c -o $(B)/test-pak/data_pak.o $(B)/test-pak/data_pak.s
+	$(CC) $(MACHDEP) -o $(B)/meritous-test.elf $(GAME_OBJ) $(COMMON_OBJ) $(SHIM_OBJ) \
+		$(B)/test-pak/data_pak.o $(B)/libxmp.a $(B)/libz.a $(LIBS)
+	$(ELF2DOL) $(B)/meritous-test.elf $(B)/meritous-test.dol
+
+clean:
+	rm -rf $(B)

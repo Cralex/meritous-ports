@@ -8,6 +8,7 @@
 | Sega Dreamcast | [`ports/dreamcast`](ports/dreamcast/README.md) | Flycast | a `.cdi` disc image |
 | Classic Mac OS (PowerPC, Mac OS 7.6 to 9.2) | [`ports/macos`](ports/macos/README.md) | QEMU, Infinite Mac | an HFS disk image |
 | Nintendo GameCube | [`ports/gamecube`](ports/gamecube/README.md) | Dolphin | a `.dol` |
+| Nintendo Wii (Homebrew Channel) | [`ports/wii`](ports/wii/README.md) | Dolphin | an `apps/meritous` folder |
 
 None has been tried on real hardware yet.
 
@@ -25,6 +26,7 @@ The game's music isn't included: it's 13 tracker modules by various composers wh
 | Dreamcast | Docker | `ports/dreamcast/build.sh` |
 | Classic Mac OS | Docker | `ports/macos/build.sh` |
 | GameCube | Docker | `ports/gamecube/build.sh` |
+| Wii | Docker | `ports/wii/build.sh` |
 | The original SDL 1.2 version | SDL 1.2, SDL_image, SDL_mixer, zlib | `make` |
 
 The Docker builds use [kazade/dreamcast-sdk](https://hub.docker.com/r/kazade/dreamcast-sdk), [Retro68](https://github.com/autc04/Retro68) and [devkitpro/devkitppc](https://hub.docker.com/r/devkitpro/devkitppc). Each port's README covers running and testing it.

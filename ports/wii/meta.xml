@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<app version="1">
+	<name>Meritous</name>
+	<coder>Lancer-X/ASCEAI; Wii port by meritous-ports</coder>
+	<version>1.2</version>
+	<short_description>Top-down dungeon action</short_description>
+	<long_description>Far below the surface of the planet is a secret: the Orcus Dome, a place of limitless power. As the PSI user MERIT, find your way through 3000 rooms, fight the shadow creatures that fill them, and restore the Dome.
+
+Works with the Wii Remote (held sideways or with a Nunchuk), the Classic Controller and the GameCube controller. Games are saved to the SD card or USB drive. Press Home to return here.
+
+Meritous is free software under the GNU GPL. The original music isn't included. Source: github.com/Cralex/meritous-ports</long_description>
+</app>

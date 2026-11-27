@@ -8,7 +8,8 @@
  * as rectangles filling its embedded framebuffer (EFB), and the EFB is
  * copied to one of two external framebuffers (XFB), converting it to the
  * YUV the video interface shows.  The new XFB is shown from the next
- * vertical blank.  At 60 Hz each frame is shown for exactly two refreshes:
+ * vertical blank.  (On a Wii set to widescreen, the 4:3 picture goes in the
+ * middle of the 16:9 one.)  At 60 Hz each frame is shown for exactly two refreshes:
  * a flip waits for the second vertical blank after the previous one, so
  * the game's 30 fps follow the display instead of drifting against it
  * (which showed some frames for one refresh and some for three, and made
@@ -69,6 +70,7 @@ static int tiles_x, tiles_y;
 static u16 tlut[256] __attribute__((aligned(32)));  /* the palette, RGB565 */
 static GXTexObj tex_obj[MAX_TILES];
 static GXTlutObj tlut_obj;
+static f32 pic_x, pic_w;              /* where the picture goes in the EFB */
 
 static SDL_Color hw_palette[256];     /* the palette in effect */
 
@@ -162,6 +164,17 @@ SDL_Surface *SDL_SetVideoMode(int width, int height, int bpp, Uint32 flags)
 
 	/* The frame fills the EFB; on PAL (528 lines) that stretches it. */
 	guOrtho(proj, 0, rmode->efbHeight, 0, rmode->fbWidth, 0, 1);
+	pic_x = 0;
+	pic_w = rmode->fbWidth;
+#ifdef HW_RVL
+	/* A Wii set to 16:9 sends a picture the TV stretches to widescreen:
+	 * draw the game's 4:3 in the middle three quarters, with black bars
+	 * (the EFB is cleared to black after every copy). */
+	if (CONF_GetAspectRatio() == CONF_ASPECT_16_9) {
+		pic_w = rmode->fbWidth * 3.0f / 4.0f;
+		pic_x = (rmode->fbWidth - pic_w) / 2;
+	}
+#endif
 	GX_LoadProjectionMtx(proj, GX_ORTHOGRAPHIC);
 	guMtxIdentity(view);
 	GX_LoadPosMtxImm(view, GX_PNMTX0);
@@ -179,9 +192,10 @@ SDL_Surface *SDL_SetVideoMode(int width, int height, int bpp, Uint32 flags)
 	GX_InitTlutObj(&tlut_obj, tlut, GX_TL_RGB565, 256);
 
 	video_active = 1;
-	fprintf(stderr, "screen: %dx%d EFB, %d-line XFB, %s, %.2f Hz%s\n", rmode->fbWidth, rmode->efbHeight,
+	fprintf(stderr, "screen: %dx%d EFB, %d-line XFB, %s, %.2f Hz%s%s\n", rmode->fbWidth, rmode->efbHeight,
 	        rmode->xfbHeight, (rmode->viTVMode & VI_NON_INTERLACE) ? "progressive" : "interlaced",
-	        refresh_hz, pace ? ", each frame shown for two refreshes" : "");
+	        refresh_hz, pace ? ", each frame shown for two refreshes" : "",
+	        pic_w < rmode->fbWidth ? ", 4:3 in 16:9" : "");
 	return screen;
 }
 
@@ -223,12 +237,13 @@ void SDL_UpdateRect(SDL_Surface *s, Sint32 x, Sint32 y, Uint32 w, Uint32 h)
 	GX_InvalidateTexAll();
 	GX_LoadTlut(&tlut_obj, GX_TLUT0);
 
-	/* Each texture's share of the EFB (on PAL, taller than 480 lines). */
-	fw = (f32)rmode->fbWidth / tiles_x;
+	/* Each texture's share of the picture (on PAL, taller than 480 lines;
+	 * on a widescreen Wii, narrower than the EFB). */
+	fw = pic_w / tiles_x;
 	fh = (f32)rmode->efbHeight / tiles_y;
 	for (ty = 0; ty < tiles_y; ty++)
 		for (tx = 0; tx < tiles_x; tx++) {
-			f32 x0 = tx * fw, y0 = ty * fh, x1 = x0 + fw, y1 = y0 + fh;
+			f32 x0 = pic_x + tx * fw, y0 = ty * fh, x1 = x0 + fw, y1 = y0 + fh;
 			GX_LoadTexObj(&tex_obj[ty * tiles_x + tx], GX_TEXMAP0);
 			GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
 			GX_Position2f32(x0, y0); GX_TexCoord2f32(0, 0);

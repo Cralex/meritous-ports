@@ -2483,41 +2483,41 @@ void SpecialTile(int x, int y)
 			if (checkpoints_found <= 1) {
 				sprintf(message, "This is a checkpoint. You will return here when you die.");
 			} else {
-				sprintf(message, "Press " KEY_ACTIVATE " to teleport between checkpoints.");
+				sprintf(message, "Press %s to teleport between checkpoints.", KEY_ACTIVATE);
 			}
 			break;
 		case 26:
-			sprintf(message, "Press " KEY_ACTIVATE " to open the storage chest");
+			sprintf(message, "Press %s to open the storage chest", KEY_ACTIVATE);
 			break;
 		case 28:
 			if (player_shield >= 25) {
 				sprintf(message, "Your shield is already at full efficiency");
 			} else {
-				sprintf(message, "Press " KEY_ACTIVATE " to upgrade shields (%d crystals)", UpgradePrice(0));
+				sprintf(message, "Press %s to upgrade shields (%d crystals)", KEY_ACTIVATE, UpgradePrice(0));
 			}
 			break;
 		case 29:
 			if (circuit_fillrate >= 25) {
 				sprintf(message, "Your circuit charge rate is already at its highest");
 			} else {
-				sprintf(message, "Press " KEY_ACTIVATE " to upgrade circuit charge (%d crystals)", UpgradePrice(1));
+				sprintf(message, "Press %s to upgrade circuit charge (%d crystals)", KEY_ACTIVATE, UpgradePrice(1));
 			}
 			break;
 		case 30:
 			if (circuit_recoverrate >= 25) {
 				sprintf(message, "Your circuit refill rate is already at its highest");
 			} else {
-				sprintf(message, "Press " KEY_ACTIVATE " to upgrade circuit refill (%d crystals)", UpgradePrice(2));
+				sprintf(message, "Press %s to upgrade circuit refill (%d crystals)", KEY_ACTIVATE, UpgradePrice(2));
 			}
 			break;
 		case 31:
-			sprintf(message, "Press " KEY_ACTIVATE " to record your progress");
+			sprintf(message, "Press %s to record your progress", KEY_ACTIVATE);
 			break;
 		case 32:
 			if (total_gems == 0) {
 				sprintf(message, "This is a crystal device. It isn't working at the moment.");
 			} else {
-				sprintf(message, "Press " KEY_ACTIVATE " to activate the crystal device");
+				sprintf(message, "Press %s to activate the crystal device", KEY_ACTIVATE);
 			}
 			break;
 		case 42:
@@ -2535,7 +2535,7 @@ void SpecialTile(int x, int y)
 		default:
 			if (first_game) {
 				if (otext < 60) {
-					sprintf(message, "Press " KEY_HELP " to read the help file");
+					sprintf(message, "Press %s to read the help file", KEY_HELP);
 					otext++;
 				}
 			}

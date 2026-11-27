@@ -1,6 +1,7 @@
 /*
- * gc_sys.c - GameCube system layer for Meritous: start-up, the game's data,
- * timing, controller input and test hooks.
+ * gc_sys.c - GameCube system layer for Meritous: start-up, files,
+ * controller input and test hooks.  (The built-in data and timing, shared
+ * with the Wii, are in gc_common.c.)
  *
  * The game's main() is compiled as meritous_main() and runs in a thread
  * with a 4 MB stack: it keeps a 640x480 int array (1.2 MB) on the stack.
@@ -31,34 +32,7 @@ int meritous_main(int argc, char **argv);
 int gc_test_mode = 0;
 
 /* ------------------------------------------------------------------ */
-/* The game's data, linked in by Makefile.gamecube (data_pak.s, made with
- * devkitPro's bin2s from the archive written by mkpak.py). */
-
-extern const unsigned char data_pak[];
-
-struct pak_entry {
-	char name[64];
-	unsigned int offset;
-	unsigned int size;
-};
-
-const void *gc_data_find(const char *path, size_t *size)
-{
-	unsigned int n, i;
-	const struct pak_entry *e;
-
-	if (memcmp(data_pak, "MPAK", 4) != 0) return NULL;
-	while (path[0] == '.' && path[1] == '/') path += 2;
-	memcpy(&n, data_pak + 4, 4);
-	e = (const struct pak_entry *)(data_pak + 8);
-	for (i = 0; i < n; i++) {
-		if (strcmp(e[i].name, path) == 0) {
-			if (size) *size = e[i].size;
-			return data_pak + e[i].offset;
-		}
-	}
-	return NULL;
-}
+/* Files */
 
 /* fopen() for the game (gc_compat.h): files are read from the archive.
  * There is nowhere to write files. */
@@ -124,22 +98,6 @@ void SDL_Quit(void)
 {
 	Mix_CloseAudio();
 	gc_video_shutdown();
-}
-
-/* ------------------------------------------------------------------ */
-/* Timing */
-
-Uint32 SDL_GetTicks(void)
-{
-	static u64 start = 0;
-	u64 now = gettime();
-	if (start == 0) start = now;
-	return (Uint32)ticks_to_millisecs(now - start);
-}
-
-void SDL_Delay(Uint32 ms)
-{
-	if (ms > 0) usleep(ms * 1000);
 }
 
 /* ------------------------------------------------------------------ */
