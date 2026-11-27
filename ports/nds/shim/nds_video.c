@@ -327,6 +327,40 @@ static int wrap(const char *str, u8 col, int left, struct line *out, int n, int 
 	return n;
 }
 
+/* On the top screen, an ellipsis in the middle of where each piece of
+ * text taken for the panel would have been: in the game's box, now empty,
+ * to show there's something to read on the bottom screen.  Lines drawn
+ * within 16 pixels of each other count as one piece. */
+static void draw_ellipses(void)
+{
+	u16 *top_px = (u16 *)bgGetGfxPtr(top_bg);
+	int i = 0;
+	while (i < n_texts) {
+		int x0 = texts[i].x, x1 = x0 + 8 * (int)strcspn(texts[i].str, "\n"), y0 = texts[i].y, y1 = y0 + 8, j = i + 1;
+		int cx, cy, k, px, py;
+		while (j < n_texts && abs(texts[j].y - y1) <= 16) {
+			int w = 8 * (int)strcspn(texts[j].str, "\n");
+			if (texts[j].x < x0) x0 = texts[j].x;
+			if (texts[j].x + w > x1) x1 = texts[j].x + w;
+			if (texts[j].y + 8 > y1) y1 = texts[j].y + 8;
+			j++;
+		}
+		/* The middle, in top-screen pixels (the top screen shows the frame
+		 * from (64, 48) at half size). */
+		cx = ((x0 + x1) / 2 - 64) / 2;
+		cy = ((y0 + y1) / 2 - 48) / 2;
+		if (cx >= 12 && cx < DS_W - 12 && cy >= 4 && cy < DS_H - 4)
+			for (k = 0; k < 3; k++) {
+				const unsigned char (*g)[8] = font_data['.'];
+				for (py = 0; py < 8; py++)
+					for (px = 0; px < 8; px++)
+						if (g[px][py] >= 128)
+							top_px[(cy - 4 + py) * DS_W + cx - 12 + 8 * k + px] = 0xFFFF;
+			}
+		i = j;
+	}
+}
+
 static void draw_panel(void)
 {
 	static struct line lines[MAX_LINES];
@@ -426,6 +460,7 @@ void SDL_UpdateRect(SDL_Surface *s, Sint32 x, Sint32 y, Uint32 w, Uint32 h)
 
 	t0 = nds_usec();
 	half_size(64, 48);
+	if (play_frame && n_texts) draw_ellipses();
 	half_us += nds_usec() - t0;
 	/* The bottom screen changes slowly: it's updated every other frame. */
 	if (port_frames_shown & 1) {
