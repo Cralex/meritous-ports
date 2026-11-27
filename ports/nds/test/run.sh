@@ -42,6 +42,7 @@ want = {
     "": {"LimitFPS": "false"},
     "Emu": {"ConsoleType": "1", "ExternalBIOSEnable": "false", "DirectBoot": "true"},
     "JIT": {"Enable": "false"},
+    "Instance0.Window0": {"ScreenSizing": "0"},     # both screens, the same size
     "DSi": {"BIOS9Path": f'"{files}/dsi_bios9.bin"', "BIOS7Path": f'"{files}/dsi_bios7.bin"',
             "FirmwarePath": f'"{files}/dsi_firmware.bin"', "NANDPath": f'"{work}/dsi_nand.bin"',
             "FullBIOSBoot": "false"},

@@ -381,6 +381,7 @@ void ClearInput();
 #ifdef MERITOUS_PORT_HUD
 void port_play_frame(void);
 void port_world_clip(int on);
+int port_text(int x, int y, const char *str, unsigned char col);
 #endif
 
 /* Says the saved game couldn't be loaded, until the player confirms; the
@@ -1011,6 +1012,12 @@ int DungeonPlay(char *fname)
 			}
 		}
 
+#ifdef MERITOUS_PORT_HUD
+		/* Tells a port with a screen of its own for the status display that
+		 * the frame being drawn is one of play, with the display in its
+		 * usual place. */
+		port_play_frame();
+#endif
 		if (!map_enabled) {
 			ScrollTo(player_x + PLAYERW/2 - 320, player_y + PLAYERH/2 - 240);
 #ifdef MERITOUS_PORT_HUD
@@ -1289,11 +1296,6 @@ int DungeonPlay(char *fname)
 			draw_text((640 - strlen(TXT_CONFIRM) * 8) / 2, (480 - 8) / 2 + 4, TXT_CONFIRM, 255);
 		}
 
-#ifdef MERITOUS_PORT_HUD
-		/* Tells a port with a screen of its own for the status display that
-		 * this frame is one of play, with the display in its usual place. */
-		port_play_frame();
-#endif
 		VideoUpdate();
 
 		MusicUpdate();
@@ -2017,6 +2019,10 @@ void draw_text(int x, int y, char *str, Uint8 tcol)
 {
 	int c, cur_x, cur_y;
 
+#ifdef MERITOUS_PORT_HUD
+	/* A port with a screen of its own for text can take it instead. */
+	if (port_text(x, y, str, tcol)) return;
+#endif
 	cur_x = x;
 	cur_y = y;
 

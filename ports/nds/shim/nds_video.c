@@ -63,11 +63,16 @@ SDL_Surface *SDL_SetVideoMode(int width, int height, int bpp, Uint32 flags)
 	return screen;
 }
 
-/* Called by the game (MERITOUS_PORT_HUD) when the frame about to be shown
- * is one of play, with the status display in its usual place. */
+static int capturing = 0;          /* text drawn from now on in this frame may be taken (port_text) */
+
+/* Called by the game (MERITOUS_PORT_HUD) as it starts drawing a frame of
+ * play, with the status display in its usual place: the frame goes on the
+ * screens as play, and text drawn over the play area from now on is taken
+ * for the bottom screen. */
 void port_play_frame(void)
 {
 	play_frame = 1;
+	capturing = 1;
 }
 
 /* Called by the game (MERITOUS_PORT_HUD) around its drawing of the world:
@@ -77,6 +82,61 @@ void port_world_clip(int on)
 {
 	static const SDL_Rect view = { 64, 48, 512, 384 }, whole = { 0, 0, 640, 480 };
 	if (screen != NULL) screen->clip_rect = on ? view : whole;
+}
+
+/* ------------------------------------------------------------------ */
+/* Text in play: drawn over the play area (messages, "Paused", the quit
+ * prompt, boss dialogue), it would be 4 pixels high on the top screen.
+ * The game offers each piece of text to the port first (draw_text calls
+ * port_text); in a frame of play, the port takes the text drawn over the play area, the pause timer, and, while a
+ * checkpoint is being chosen, the instructions that replace the status
+ * lines, and shows them on the bottom screen at full size (draw_panel).
+ * The boss's name, drawn on its health bar, is kept for the bottom
+ * screen's copy of the bar. */
+
+#define MAX_TEXTS 32
+
+struct text { int x, y; u8 col; char *str; };
+static struct text texts[MAX_TEXTS];
+static int n_texts = 0;
+static char text_pool[4096];
+static int pool_used = 0;
+static char boss_name[40] = "";
+
+extern int tele_select;
+
+int port_text(int x, int y, const char *str, unsigned char col)
+{
+	int len, i;
+	if (!capturing) return 0;
+	if (x == 22 && y == 33) {                       /* the boss's name (DrawBossHP) */
+		snprintf(boss_name, sizeof(boss_name), "%s", str);
+		return 1;
+	}
+	if (!((y >= 29 && y < 466) || (y >= 466 && x >= 400) || (tele_select && y < 29 && x < 600))) return 0;
+	/* Text drawn again in the same place (blinking, shadows) replaces it. */
+	for (i = 0; i < n_texts; i++)
+		if (texts[i].x == x && texts[i].y == y && strcmp(texts[i].str, str) == 0) {
+			texts[i].col = col;
+			return 1;
+		}
+	len = strlen(str) + 1;
+	if (n_texts == MAX_TEXTS || pool_used + len > (int)sizeof(text_pool)) return 1;
+	texts[n_texts].x = x;
+	texts[n_texts].y = y;
+	texts[n_texts].col = col;
+	texts[n_texts].str = memcpy(text_pool + pool_used, str, len);
+	pool_used += len;
+	n_texts++;
+	return 1;
+}
+
+static void texts_clear(void)
+{
+	n_texts = 0;
+	pool_used = 0;
+	boss_name[0] = 0;
+	capturing = 0;
 }
 
 /* A row of pixels, copied a word at a time even when the source and the
@@ -217,6 +277,90 @@ static void draw_circuit_bar(int x, int y, int w)
 	for (i = 0; i < 5; i++) fill(x + i, y + i, len + 8 - 2 * i, 9 - 2 * i, c[i]);
 }
 
+/* The boss's health bar (DrawBossHP: x 16-639, y 28-44), shrunk to fit,
+ * with the boss's name at full size; it covers the second row of
+ * artifacts during a boss fight. */
+static void draw_boss_bar(void)
+{
+	int x, y;
+	const int sx = 16, sy = 28, w = 624, h = 17, dx = 4, dy = 170, w2 = 248;
+	for (y = 0; y < h; y++) {
+		const u8 *s = (const u8 *)screen->pixels + (sy + y) * screen->pitch + sx;
+		u8 *d = bottom + (dy + y) * DS_W + dx;
+		for (x = 0; x < w2; x++) d[x] = s[x * w / w2];
+	}
+	draw_string(dx + 6, dy + 5, boss_name, 0);
+}
+
+/* The panel: the text taken from the play area, top to bottom, wrapped to
+ * 31 columns.  Text the game centres stays centred; text drawn from the
+ * left edge (boss dialogue, at x 8) stays left-aligned.  The panel sits
+ * over the artifacts, and grows upwards over the status display for
+ * longer text. */
+#define PANEL_COLS 31
+#define MAX_LINES 24
+
+struct line { char s[PANEL_COLS + 1]; u8 col; u8 left; };
+
+static int wrap(const char *str, u8 col, int left, struct line *out, int n, int max)
+{
+	while (*str && n < max) {
+		int len = strcspn(str, "\n"), take = len, skip;
+		if (take > PANEL_COLS) {
+			int i;
+			take = PANEL_COLS;
+			for (i = PANEL_COLS; i > 0 && str[i] != ' '; i--) { }
+			if (i > 0) take = i;
+		}
+		skip = take;
+		while (take > 0 && str[take - 1] == ' ') take--;
+		while (*str == ' ' && take > 0) { str++; take--; skip--; }
+		memcpy(out[n].s, str, take);
+		out[n].s[take] = 0;
+		out[n].col = col;
+		out[n].left = left;
+		n++;
+		str += skip;
+		while (*str == ' ') str++;
+		if (*str == '\n') str++;
+	}
+	return n;
+}
+
+static void draw_panel(void)
+{
+	static struct line lines[MAX_LINES];
+	int order[MAX_TEXTS], i, j, n = 0, step, h, top;
+	for (i = 0; i < n_texts; i++) order[i] = i;
+	for (i = 1; i < n_texts; i++)                      /* by position, top to bottom */
+		for (j = i; j > 0 && texts[order[j]].y < texts[order[j - 1]].y; j--) {
+			int t = order[j]; order[j] = order[j - 1]; order[j - 1] = t;
+		}
+	for (i = 0; i < n_texts; i++) {
+		const struct text *t = &texts[order[i]];
+		/* A blank line between separate pieces of text (lines of one
+		 * message are drawn 10 or 12 pixels apart). */
+		if (i > 0 && t->y - texts[order[i - 1]].y > 16 && n < MAX_LINES) {
+			lines[n].s[0] = 0;
+			n++;
+		}
+		n = wrap(t->str, t->col, t->x <= 8, lines, n, MAX_LINES);
+	}
+	if (n == 0) return;
+	step = n * 10 + 8 <= DS_H ? 10 : 8;
+	h = n * step + 8 - (step - 8);
+	top = DS_H - h - 2 < 116 ? DS_H - h - 2 : 116;
+	if (top < 0) top = 0;
+	fill(0, top, DS_W, DS_H - top, 0);
+	fill(2, top + 2, DS_W - 4, DS_H - top - 4, 40);
+	fill(4, top + 4, DS_W - 8, DS_H - top - 8, 80);
+	for (i = 0; i < n; i++) {
+		int len = strlen(lines[i].s), x = lines[i].left ? 8 : (DS_W - len * 8) / 2;
+		int y = top + (DS_H - top - h) / 2 + 4 + i * step;
+		draw_string(x, y, lines[i].s, lines[i].col);
+	}
+}
+
 static void compose_status(void)
 {
 	int i;
@@ -230,6 +374,7 @@ static void compose_status(void)
 		copy_block(434, 3 + 8 * i, 150, 6, 4, 44 + 17 * i);
 	}
 	copy_block(612, 2, 28, 24, 220, 38);                  /* lives and hearts */
+	if (tele_select) fill(2, 4, DS_W - 4, 25, 64);        /* the status lines give way to the teleport instructions (in the panel) */
 	copy_block(3, 469, 88, 8, 4, 92);                     /* "Psi Circuit" */
 	{                                                     /* its value */
 		char buf[16];
@@ -239,6 +384,8 @@ static void compose_status(void)
 	}
 	draw_circuit_bar(4, 102, 248);
 	draw_artifacts();
+	if (boss_name[0]) draw_boss_bar();
+	if (n_texts) draw_panel();
 }
 
 /* ------------------------------------------------------------------ */
@@ -288,6 +435,7 @@ void SDL_UpdateRect(SDL_Surface *s, Sint32 x, Sint32 y, Uint32 w, Uint32 h)
 		dmaCopy(bottom, bgGetGfxPtr(bottom_bg), sizeof(bottom));
 	}
 	play_frame = 0;
+	texts_clear();
 	t1 = nds_usec();
 	nds_mix_frame();
 	t2 = nds_usec();
