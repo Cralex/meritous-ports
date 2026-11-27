@@ -228,13 +228,17 @@ void SDL_Delay(Uint32 ms)
 /* ------------------------------------------------------------------ */
 /* Test hooks */
 
-const char *port_test_script(void)
+static int script_present(void)
 {
 	FILE *f = fopen(SCRIPT_FILE, "r");
-	if (f == NULL) return NULL;
+	if (f == NULL) return 0;
 	fclose(f);
-	mac_test_mode = 1;
-	return SCRIPT_FILE;
+	return 1;
+}
+
+const char *port_test_script(void)
+{
+	return mac_test_mode ? SCRIPT_FILE : NULL;
 }
 
 /* 'm': memory in the application's partition.
@@ -284,11 +288,15 @@ void mac_sys_start(void)
 	if (started) return;
 	started = 1;
 	early_init();
+	mac_test_mode = script_present();
 	err = check_writable();
 	if (err != noErr && !mac_test_mode) {
 		if (CautionAlert(ALERT_CANT_SAVE, NULL) == 2) exit(0);
 	}
-	if (freopen(LOG_FILE, "w", stderr) != NULL) setvbuf(stderr, NULL, _IONBF, 0);
+	/* The log is only kept for scripted tests; otherwise stderr goes
+	 * nowhere. */
+	if (mac_test_mode && freopen(LOG_FILE, "w", stderr) != NULL)
+		setvbuf(stderr, NULL, _IONBF, 0);
 	if (err != noErr) fprintf(stderr, "The game's folder can't be written to (error %d)\n", (int)err);
 	GetKeys(keys_before);
 	atexit(mac_shutdown);

@@ -17,16 +17,27 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <zlib.h>
 
 FILE  *mac_fopen(const char *path, const char *mode);
 FILE  *mac_freopen(const char *path, const char *mode, FILE *f);
 gzFile mac_gzopen(const char *path, const char *mode);
 int    mac_rand(void);
+void  *mac_malloc(size_t size);
+void  *mac_calloc(size_t n, size_t size);
+void  *mac_realloc(void *p, size_t size);
+void   mac_free(void *p);
+char  *mac_strdup(const char *s);
 
 #define fopen   mac_fopen
 #define freopen mac_freopen
 #define gzopen  mac_gzopen
 #define rand    mac_rand
+#define malloc  mac_malloc
+#define calloc  mac_calloc
+#define realloc mac_realloc
+#define free    mac_free
+#define strdup  mac_strdup
 
 #endif

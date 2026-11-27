@@ -87,6 +87,27 @@ resource 'DITL' (128) {
 	}
 };
 
+/* Shown by the 68k stub (needppc.c) on a Mac without a PowerPC. */
+resource 'ALRT' (129) {
+	{ 0, 0, 110, 360 }, 129,
+	{
+		OK, visible, sound1,
+		OK, visible, sound1,
+		OK, visible, sound1,
+		OK, visible, sound1
+	},
+	alertPositionMainScreen
+};
+
+resource 'DITL' (129) {
+	{
+		{ 76, 266, 96, 346 }, Button { enabled, "Quit" },
+		{ 10, 72, 66, 346 }, StaticText { disabled,
+			"Meritous needs a Power Macintosh: a Mac with a PowerPC "
+			"processor." }
+	}
+};
+
 resource 'vers' (1) {
 	0x01, 0x20, release, 0x00, verUS,
 	"1.2",

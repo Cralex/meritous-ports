@@ -1,5 +1,5 @@
 #
-#   Makefile.macos - build Meritous for classic Mac OS (PowerPC, Mac OS 8.6
+#   Makefile.macos - build Meritous for classic Mac OS (PowerPC, Mac OS 7.6
 #   to 9.2) with Retro68.
 #
 #   make -f Makefile.macos          builds build-mac/Meritous.dsk, an HFS disk
@@ -43,7 +43,7 @@ CFLAGS_ZLIB = $(CFLAGS_BASE) -w -DHAVE_UNISTD_H
 
 GAME_SRC   = levelblit mapgen demon gamemap tiles save help audio boss ending gamepad
 COMMON_SRC = events surface mixer image test
-SHIM_SRC   = mac_sys mac_video mac_audio
+SHIM_SRC   = mac_sys mac_video mac_audio mac_alloc
 XMP_SRC    = virtual format period player read_event misc dataio lfo scan control \
              filter effects flow mixer mix_all load_helpers load filetype hio smix \
              memio rng loaders/common loaders/sample loaders/xm_load \
@@ -102,10 +102,19 @@ $(B)/icon.r: dat/i/icon.png dat/d/iconmask.dat $(MAC)/mkicon.py
 	@mkdir -p $(B)
 	python3 $(MAC)/mkicon.py dat/i/icon.png dat/d/iconmask.dat $@
 
-# The application, as MacBinary: the PEF code in the data fork, and the
-# resources from meritous.r, with the Finder's "has bundle" flag set.
-$(B)/Meritous.bin: $(B)/Meritous.pef $(MAC)/meritous.r $(B)/icon.r $(MAC)/setbundle.py
-	$(REZ) -I$(RINCLUDES) -I$(B) $(MAC)/meritous.r -o $@ -t APPL -c $(CREATOR) --data $<
+# The 68k stub (needppc.c): CODE resources that tell a 68k Mac the game
+# needs a PowerPC, instead of failing with error -192.
+CC68K = $(RETRO68)/bin/m68k-apple-macos-gcc
+$(B)/needppc.code.bin: $(MAC)/needppc.c
+	@mkdir -p $(B)
+	$(CC68K) -Os -o $@ $<
+
+# The application, as MacBinary: the PEF code in the data fork, the
+# resources from meritous.r and the 68k stub's code, with the Finder's
+# "has bundle" flag set.
+$(B)/Meritous.bin: $(B)/Meritous.pef $(MAC)/meritous.r $(B)/icon.r $(B)/needppc.code.bin $(MAC)/setbundle.py
+	$(REZ) -I$(RINCLUDES) -I$(B) $(MAC)/meritous.r -o $@ -t APPL -c $(CREATOR) \
+		--copy $(B)/needppc.code.bin --data $<
 	python3 $(MAC)/setbundle.py $@
 
 # An HFS disk image with a "Meritous" folder: the application and dat/.
