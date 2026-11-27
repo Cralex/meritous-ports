@@ -381,6 +381,7 @@ void ClearInput();
 #ifdef MERITOUS_PORT_HUD
 void port_play_frame(void);
 void port_world_clip(int on);
+void port_title_frame(void);
 int port_text(int x, int y, const char *str, unsigned char col);
 #endif
 
@@ -613,11 +614,23 @@ int main(int argc, char **argv)
 			col_p = (Uint8 *)title_pr->pixels;
 			src_p = (Uint8 *)title->pixels;
 			if ((tick % 10) == 0) {
+				/* (pulse[i] + tick) % 400 without a division for every
+				 * pixel (slow where the CPU has no divide instruction):
+				 * pulse is at most 400, the distance from the middle to a
+				 * corner, so one subtraction does. */
+				int t400 = tick % 400, j;
 				for (i = 0; i < 640*480; i++) {
-					*(col_p++) = Uint8_Bound(*(src_p++)+precalc_sine[(pulse[i]+tick)%400]);
+					j = pulse[i] + t400;
+					if (j >= 400) j -= 400;
+					*(col_p++) = Uint8_Bound(*(src_p++)+precalc_sine[j]);
 				}
 			}
 			SDL_BlitSurface(title_pr, NULL, screen, NULL);
+#ifdef MERITOUS_PORT_HUD
+			/* A port can take the title's text (draw_text calls port_text)
+			 * and show it elsewhere. */
+			port_title_frame();
+#endif
 
 			draw_text(17, 156, MERITOUS_VERSION, 225 + sin((float)ticker_tick / 15)*30);
 			if (can_continue) draw_text((SCREEN_W - 14*8)/2, 310, "Continue", 255);
@@ -1865,8 +1878,15 @@ void SetTitlePalette2(int t)
 	float bright;
 	float b_coeff;
 
+	static float last_bright = -1.0;
+
 	bright = 1 - ((float)t / 30.0);
 	if (bright < 0.0) bright = 0.0;
+	/* Once the title has faded in, the palette stays the same: don't work
+	 * it out again every frame (costly without a floating-point unit).
+	 * Returning to the title starts the fade again from 1. */
+	if (bright == last_bright) return;
+	last_bright = bright;
 	b_coeff = 1 - bright;
 
 	for (i = 0; i < 256; i++) {

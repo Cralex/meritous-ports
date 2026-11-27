@@ -71,6 +71,19 @@ static int capturing = 0;          /* text drawn from now on in this frame may b
 static int help_frame = 0, help_cursor = 0;
 static struct { char s[40]; u8 col, centred; } help_row[HELP_ROWS];
 
+/* The title screen: its text (the version, the menu and its cursor) is
+ * taken as it's drawn and shown on the bottom screen at full size; the top
+ * screen shows the whole title, shrunk, without the text. */
+#define TITLE_TEXTS 16
+static int title_frame = 0, n_title = 0;
+static struct { int x, y; u8 col; char s[24]; } title_text[TITLE_TEXTS];
+
+void port_title_frame(void)
+{
+	title_frame = 1;
+	n_title = 0;
+}
+
 void port_help_frame(int cursor_row)
 {
 	int i;
@@ -122,6 +135,16 @@ extern int tele_select;
 int port_text(int x, int y, const char *str, unsigned char col)
 {
 	int len, i;
+	if (title_frame) {
+		if (n_title < TITLE_TEXTS) {
+			title_text[n_title].x = x;
+			title_text[n_title].y = y;
+			title_text[n_title].col = col;
+			snprintf(title_text[n_title].s, sizeof(title_text[n_title].s), "%s", str);
+			n_title++;
+		}
+		return 1;
+	}
 	if (help_frame) {
 		/* Rows at y 40 + 10 i: text from x 40, titles centred; the cursor's
 		 * arrows (at the box's edges) are left out. */
@@ -219,6 +242,23 @@ ITCM_CODE MK_CODE32 static void half_size(int x0, int y0)
 			u32 s = (p & 0x00FF00FF) + ((p >> 8) & 0x00FF00FF) + (q & 0x00FF00FF) + ((q >> 8) & 0x00FF00FF);
 			*dst++ = pal[(s >> 2) & 255] | (u32)pal[(s >> 18) & 255] << 16;
 		}
+	}
+}
+
+/* The whole 640x480 frame on the top screen, at 0.4 of its size: each
+ * pixel is the average (by colour index, as in half_size) of the 2x2 block
+ * at its place in the frame.  For screens that aren't play. */
+ITCM_CODE MK_CODE32 static void whole_frame(void)
+{
+	/* Every 5 pixels of a row give 2: the first from pixels 0-1, the second
+	 * from 2-3 (and every 5 rows give 2 the same way). */
+	const u16 *pal = pal15;
+	u32 *dst = (u32 *)bgGetGfxPtr(top_bg);
+	int x, y, pitch = screen->pitch;
+	for (y = 0; y < DS_H; y++) {
+		const u8 *a = (const u8 *)screen->pixels + ((y >> 1) * 5 + (y & 1) * 2) * pitch, *b = a + pitch;
+		for (x = 0; x < DS_W / 2; x++, a += 5, b += 5)
+			*dst++ = pal[(a[0] + a[1] + b[0] + b[1]) >> 2] | (u32)pal[(a[2] + a[3] + b[2] + b[3]) >> 2] << 16;
 	}
 }
 
@@ -503,6 +543,22 @@ static void draw_help(void)
 	for (i = 0; i < DS_W * DS_H; i++) dst[i] = pal15[top8[i]];
 }
 
+/* The title's bottom screen: the part of the title around the menu, at
+ * full size, with the menu (and its cursor, drawn as the game draws it)
+ * back in place over it, and the version in the corner. */
+static void title_bottom(void)
+{
+	const int wx = (640 - DS_W) / 2, wy = 230;
+	int i;
+	copy_block(wx, wy, DS_W, DS_H, 0, 0);
+	for (i = 0; i < n_title; i++) {
+		if (title_text[i].x == 17 && title_text[i].y == 156)          /* the version */
+			draw_string(4, DS_H - 12, title_text[i].s, title_text[i].col);
+		else
+			draw_string(title_text[i].x - wx, title_text[i].y - wy, title_text[i].s, title_text[i].col);
+	}
+}
+
 static void compose_status(void)
 {
 	int i;
@@ -569,15 +625,16 @@ void SDL_UpdateRect(SDL_Surface *s, Sint32 x, Sint32 y, Uint32 w, Uint32 h)
 	t0 = nds_usec();
 	if (help_frame) draw_help();
 	else if (play_frame && map_enabled) map_top();
-	else {
+	else if (play_frame) {
 		half_size(64, 48);
-		if (play_frame && n_texts) draw_ellipses();
-	}
+		if (n_texts) draw_ellipses();
+	} else whole_frame();
 	half_us += nds_usec() - t0;
 	/* The bottom screen changes slowly: it's updated every other frame
 	 * (the help file's both screens are drawn together, every frame). */
 	if (help_frame || (port_frames_shown & 1)) {
 		if (help_frame) { }
+		else if (title_frame) title_bottom();
 		else if (play_frame && map_enabled) {
 			map_bottom();
 			if (n_texts) draw_panel();
@@ -588,6 +645,7 @@ void SDL_UpdateRect(SDL_Surface *s, Sint32 x, Sint32 y, Uint32 w, Uint32 h)
 	}
 	play_frame = 0;
 	help_frame = 0;
+	title_frame = 0;
 	texts_clear();
 	t1 = nds_usec();
 	nds_mix_frame();
