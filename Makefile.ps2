@@ -1,0 +1,144 @@
+#
+#   Makefile.ps2 - build Meritous for the PlayStation 2 with ps2sdk and
+#   gsKit.
+#
+#   make -f Makefile.ps2          builds build-ps2/meritous.elf
+#   make -f Makefile.ps2 test-elf TEST_SCRIPT=path/to/TEST.TXT
+#                                 builds build-ps2/meritous-test.elf, which
+#                                 runs the script
+#   make -f Makefile.ps2 clean
+#
+#   Run it with ps2dev installed (PS2SDK and GSKIT set), or use
+#   ports/ps2/build.sh, which runs it in the ps2dev/ps2dev Docker image.
+#   See ports/ps2/README.md.
+#
+ifeq ($(PS2SDK),)
+$(error PS2SDK is not set: install ps2dev, or use ports/ps2/build.sh)
+endif
+GSKIT ?= $(PS2DEV)/gsKit
+
+CC = mips64r5900el-ps2-elf-gcc
+AR = mips64r5900el-ps2-elf-ar
+
+B   = build-ps2
+C   = ports/common
+PS2 = ports/ps2
+GC  = ports/gamecube
+TP  = $(C)/third_party
+
+# gnu17: the game declares functions as f() and calls them with arguments,
+# which C23 rejects.  -fsigned-char: the game was written for x86, where
+# char is signed; the EE's GCC makes it unsigned.
+CFLAGS_BASE = -D_EE -G0 -O2 -std=gnu17 -fno-strict-aliasing -fsigned-char
+SDK_INC     = -I$(PS2SDK)/ee/include -I$(PS2SDK)/common/include
+# The PS2 saves to a memory card (8 MB), so it uses the game's normal
+# saves.  MERITOUS_PORT_KEYNAMES: prompts name the DualShock's buttons
+# (port_key_text in ps2_sys.c).  MERITOUS_DREAMCAST_BUTTONS: Start on the
+# title screen selects the option, as on the other consoles.
+# MERITOUS_SAVE_WARNING: the title screen says when there's no card to
+# save to (port_save_warning in ps2_sys.c).  MERITOUS_CONTROLLER_WARNING: the
+# game pauses while no controller is plugged in (port_controller_warning).
+CFLAGS_GAME = $(CFLAGS_BASE) -Wno-unused-variable -Wno-unused-but-set-variable \
+              -I$(C)/shim -I$(TP)/zlib $(SDK_INC) -include $(PS2)/shim/ps2_compat.h \
+              -DMERITOUS_PORT_KEYNAMES -DMERITOUS_DREAMCAST_BUTTONS -DMERITOUS_SAVE_WARNING \
+              -DMERITOUS_CONTROLLER_WARNING
+CFLAGS_COMMON = $(CFLAGS_BASE) -Wno-unused-function -I$(C)/shim -I$(TP)/stb -I$(TP)/zlib \
+              -I$(TP)/libxmp-lite/include/libxmp-lite -DLIBXMP_STATIC $(SDK_INC) \
+              -include $(PS2)/shim/ps2_compat.h
+# Our zlib comes before the ps2sdk ports' copy.
+CFLAGS_SHIM = $(CFLAGS_BASE) -I$(C)/shim -I$(PS2)/shim -I$(TP)/stb -I$(TP)/zlib -Isrc $(SDK_INC) \
+              -I$(GSKIT)/include -I$(PS2SDK)/ports/include -DMERITOUS_PORT_KEYNAMES
+CFLAGS_XMP  = $(CFLAGS_BASE) -w -DLIBXMP_CORE_PLAYER -DLIBXMP_CORE_DISABLE_IT \
+              -DLIBXMP_STATIC -I$(TP)/libxmp-lite/include/libxmp-lite -I$(TP)/libxmp-lite/src $(SDK_INC)
+CFLAGS_ZLIB = $(CFLAGS_BASE) -w -DHAVE_UNISTD_H $(SDK_INC)
+# The game keeps a 1.2 MB array on the stack: give the main thread 4 MB.
+LDFLAGS = -T$(PS2SDK)/ee/startup/linkfile -L$(PS2SDK)/ee/lib -L$(PS2SDK)/ports/lib -L$(GSKIT)/lib \
+          -Wl,-zmax-page-size=128 -Wl,--defsym,_stack_size=0x400000
+LIBS    = -lps2_drivers -lgskit -ldmakit -laudsrv -lpad -lmtap -lmc -lfileXio -lpatches \
+          -lpoweroff -lcdvd -lm
+
+GAME_SRC   = levelblit mapgen demon gamemap tiles save help audio boss ending gamepad
+COMMON_SRC = events surface mixer image test
+SHIM_SRC   = ps2_sys ps2_video ps2_audio
+XMP_SRC    = virtual format period player read_event misc dataio lfo scan control \
+             filter effects flow mixer mix_all load_helpers load filetype hio smix \
+             memio rng loaders/common loaders/sample loaders/xm_load \
+             loaders/mod_load loaders/s3m_load
+ZLIB_SRC   = adler32 compress crc32 deflate inflate inffast inftrees trees zutil \
+             gzlib gzread gzwrite gzclose
+
+GAME_OBJ   = $(addprefix $(B)/game/,$(addsuffix .o,$(GAME_SRC)))
+COMMON_OBJ = $(addprefix $(B)/common/,$(addsuffix .o,$(COMMON_SRC)))
+SHIM_OBJ   = $(addprefix $(B)/shim/,$(addsuffix .o,$(SHIM_SRC)))
+XMP_OBJ    = $(addprefix $(B)/xmp/,$(addsuffix .o,$(XMP_SRC)))
+ZLIB_OBJ   = $(addprefix $(B)/zlib/,$(addsuffix .o,$(ZLIB_SRC)))
+CODE_OBJ   = $(GAME_OBJ) $(COMMON_OBJ) $(SHIM_OBJ) $(B)/libxmp.a $(B)/libz.a
+SHIM_HDR   = $(wildcard $(C)/shim/*.h) $(wildcard $(PS2)/shim/*.h)
+
+# The game's data, packed into one archive and linked into the program:
+# dat/, with the help file that names the DualShock's buttons.
+DATA_FILES = $(filter-out dat/d/helpfile.txt,$(shell find dat -type f | sort))
+PAK_ARGS   = $(foreach f,$(DATA_FILES),$(f)=$(f)) dat/d/helpfile.txt=$(PS2)/helpfile.txt
+
+.PHONY: all test-elf clean
+all: $(B)/meritous.elf
+
+# The game's main() becomes meritous_main(), called by ps2_sys.c.
+$(B)/game/levelblit.o: src/levelblit.c $(PS2)/shim/ps2_compat.h src/keynames.h src/save.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_GAME) -Dmain=meritous_main -c -o $@ $<
+
+$(B)/game/%.o: src/%.c $(PS2)/shim/ps2_compat.h src/keynames.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_GAME) -c -o $@ $<
+
+$(B)/common/%.o: $(C)/shim/%.c $(SHIM_HDR)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_COMMON) -c -o $@ $<
+
+$(B)/shim/%.o: $(PS2)/shim/%.c $(SHIM_HDR) src/keynames.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_SHIM) -c -o $@ $<
+
+$(B)/xmp/%.o: $(TP)/libxmp-lite/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_XMP) -c -o $@ $<
+
+$(B)/zlib/%.o: $(TP)/zlib/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_ZLIB) -c -o $@ $<
+
+$(B)/libxmp.a: $(XMP_OBJ)
+	rm -f $@; $(AR) rcs $@ $^
+
+$(B)/libz.a: $(ZLIB_OBJ)
+	rm -f $@; $(AR) rcs $@ $^
+
+# The archive becomes data_pak[], included by the assembler.
+define PAK_OBJ
+	printf '\t.section .rodata\n\t.balign 64\n\t.global data_pak\ndata_pak:\n\t.incbin "%s"\n' $(1) > $(2:.o=.S)
+	$(CC) -c -o $(2) $(2:.o=.S)
+endef
+
+$(B)/pak/data.pak: $(DATA_FILES) $(PS2)/helpfile.txt $(GC)/mkpak.py
+	@mkdir -p $(dir $@)
+	python3 $(GC)/mkpak.py $@ $(PAK_ARGS)
+
+$(B)/pak/data_pak.o: $(B)/pak/data.pak
+	$(call PAK_OBJ,$<,$@)
+
+$(B)/meritous.elf: $(CODE_OBJ) $(B)/pak/data_pak.o
+	$(CC) -o $@ $(GAME_OBJ) $(COMMON_OBJ) $(SHIM_OBJ) $(B)/pak/data_pak.o \
+		$(B)/libxmp.a $(B)/libz.a $(LDFLAGS) $(LIBS)
+
+# A build that also runs a test script, packed in as TEST.TXT
+# (see ports/README.md, scripted testing).
+test-elf: $(CODE_OBJ)
+	@mkdir -p $(B)/test-pak
+	python3 $(GC)/mkpak.py $(B)/test-pak/data.pak $(PAK_ARGS) TEST.TXT=$(TEST_SCRIPT)
+	$(call PAK_OBJ,$(B)/test-pak/data.pak,$(B)/test-pak/data_pak.o)
+	$(CC) -o $(B)/meritous-test.elf $(GAME_OBJ) $(COMMON_OBJ) $(SHIM_OBJ) $(B)/test-pak/data_pak.o \
+		$(B)/libxmp.a $(B)/libz.a $(LDFLAGS) $(LIBS)
+
+clean:
+	rm -rf $(B)
