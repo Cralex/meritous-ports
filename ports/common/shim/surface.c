@@ -84,6 +84,12 @@ int SDL_SetColorKey(SDL_Surface *s, Uint32 flag, Uint32 key)
 	return 0;
 }
 
+/* Copies a row of pixels between different surfaces; a port can supply a
+ * faster one (the DSi's newlib memcpy is slow for misaligned rows). */
+#ifndef PORT_COPY_ROW
+#define PORT_COPY_ROW memcpy
+#endif
+
 /* Same clipping as SDL 1.2's SDL_UpperBlit: clip the source rectangle to the
  * source surface, then the destination to its clip rectangle, and report the
  * final destination rectangle back through dstrect. */
@@ -139,8 +145,8 @@ int SDL_BlitSurface(SDL_Surface *src, SDL_Rect *srcrect, SDL_Surface *dst, SDL_R
 		 * memmove on some C libraries (newlib on the Dreamcast) for the
 		 * short, misaligned rows of the map's 32x32 tiles. */
 		for (y = 0; y < h; y++) {
-			memcpy((Uint8 *)dst->pixels + (dy + y) * dst->pitch + dx,
-			       (const Uint8 *)src->pixels + (sy + y) * src->pitch + sx, w);
+			PORT_COPY_ROW((Uint8 *)dst->pixels + (dy + y) * dst->pitch + dx,
+			              (const Uint8 *)src->pixels + (sy + y) * src->pitch + sx, w);
 		}
 	} else {
 		for (y = 0; y < h; y++) {

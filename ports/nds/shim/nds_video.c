@@ -1,0 +1,423 @@
+/*
+ * nds_video.c - the screens for the DSi port of Meritous.
+ *
+ * The game draws 640x480 frames in 256 colours.  The DS has two 256x192
+ * screens:
+ *
+ * - In play (the game calls port_play_frame() before showing the frame),
+ *   the top screen shows the 512x384 middle of the frame - 16x12 tiles
+ *   around the player, who stays in the middle - at half size, each 2x2
+ *   block averaged into one 15-bit pixel.  The bottom screen shows the
+ *   status display, its pieces copied from the frame at full size and
+ *   rearranged to fit 256 pixels across (compose_status).
+ * - Other screens (title, help, map, ending) aren't laid out for the DS
+ *   yet: the top screen shows the frame at half size, and the bottom the
+ *   256x192 middle of it at full size, where most menus and prompts are.
+ *
+ * Each frame, a frame's worth of sound is also mixed (see nds_sys.c), and
+ * statistics are kept: frame intervals, the time each frame the game is
+ * busy (not in SDL_Delay), and the share of it spent showing frames and
+ * mixing.  They go to the log on the test command 'p'.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <nds.h>
+#include <zlib.h>
+
+#include "SDL.h"
+#include "SDL_image.h"
+#include "port.h"
+#include "nds_port.h"
+
+#define DS_W 256
+#define DS_H 192
+
+static SDL_Surface *screen = NULL;
+static SDL_Color hw_palette[256];
+DTCM_DATA static u16 pal15[256];   /* the palette in the DS's 15-bit colour, for the top screen */
+static int top_bg, bottom_bg;
+static u8 bottom[DS_W * DS_H] __attribute__((aligned(32)));    /* the bottom screen, composed here */
+static int play_frame = 0;
+
+unsigned long port_frames_shown = 0;
+unsigned long port_frame_hist[64];
+
+void nds_video_init(void)
+{
+	videoSetMode(MODE_5_2D);
+	videoSetModeSub(MODE_5_2D);
+	vramSetBankA(VRAM_A_MAIN_BG);
+	vramSetBankC(VRAM_C_SUB_BG);
+	top_bg = bgInit(3, BgType_Bmp16, BgSize_B16_256x256, 0, 0);
+	bottom_bg = bgInitSub(3, BgType_Bmp8, BgSize_B8_256x256, 0, 0);
+}
+
+SDL_Surface *SDL_SetVideoMode(int width, int height, int bpp, Uint32 flags)
+{
+	(void)flags;
+	if (screen != NULL) return screen;
+	if (bpp != 8 || width != 640 || height != 480) return NULL;
+	screen = port_create_surface(width, height);
+	port_screen = screen;
+	return screen;
+}
+
+/* Called by the game (MERITOUS_PORT_HUD) when the frame about to be shown
+ * is one of play, with the status display in its usual place. */
+void port_play_frame(void)
+{
+	play_frame = 1;
+}
+
+/* Called by the game (MERITOUS_PORT_HUD) around its drawing of the world:
+ * only the 512x384 middle of the frame is shown, so the rest needn't be
+ * drawn.  The blitter clips to the clip rectangle. */
+void port_world_clip(int on)
+{
+	static const SDL_Rect view = { 64, 48, 512, 384 }, whole = { 0, 0, 640, 480 };
+	if (screen != NULL) screen->clip_rect = on ? view : whole;
+}
+
+/* A row of pixels, copied a word at a time even when the source and the
+ * destination are misaligned (realigned with shifts).  ARM code in ITCM:
+ * the map's tiles are drawn with it, about 6000 rows a frame. */
+ITCM_CODE MK_CODE32 void nds_copy_row(void *dst, const void *src, int n)
+{
+	u8 *d = dst;
+	const u8 *s = src;
+	while (n > 0 && ((uintptr_t)d & 3)) { *d++ = *s++; n--; }
+	if (n >= 4) {
+		u32 *dw = (u32 *)d;
+		int k = (uintptr_t)s & 3, words = n >> 2;
+		if (k == 0) {
+			const u32 *sw = (const u32 *)s;
+			while (words--) *dw++ = *sw++;
+		} else {
+			const u32 *sw = (const u32 *)(s - k);
+			int lo = 8 * k, hi = 32 - lo;
+			u32 cur = *sw++;
+			while (words--) {
+				u32 next = *sw++;
+				*dw++ = (cur >> lo) | (next << hi);
+				cur = next;
+			}
+		}
+		d += n & ~3;
+		s += n & ~3;
+		n &= 3;
+	}
+	while (n-- > 0) *d++ = *s++;
+}
+
+/* ------------------------------------------------------------------ */
+/* The top screen */
+
+/* A 512x384 area of the frame, from (x0, y0, a multiple of 4 across), at
+ * half size, straight into the top screen's bitmap.  Each 2x2 block is
+ * averaged by its colour indices rather than its colours: the game's
+ * palettes in play are smooth ramps (SetTonedPalette), so the average
+ * index is close to the average colour, and it's much cheaper: the four
+ * pixels for two output pixels are summed in two 16-bit lanes at once,
+ * then each sum looked up once.  ARM code in ITCM: it runs on every frame. */
+ITCM_CODE MK_CODE32 static void half_size(int x0, int y0)
+{
+	const u16 *pal = pal15;
+	const u8 *src = (const u8 *)screen->pixels + y0 * screen->pitch + x0;
+	u32 *dst = (u32 *)bgGetGfxPtr(top_bg);
+	int x, y, pitch = screen->pitch;
+	for (y = 0; y < DS_H; y++, src += 2 * pitch) {
+		const u32 *a = (const u32 *)src, *b = (const u32 *)(src + pitch);
+		for (x = 0; x < DS_W / 2; x++) {
+			u32 p = *a++, q = *b++;
+			u32 s = (p & 0x00FF00FF) + ((p >> 8) & 0x00FF00FF) + (q & 0x00FF00FF) + ((q >> 8) & 0x00FF00FF);
+			*dst++ = pal[(s >> 2) & 255] | (u32)pal[(s >> 18) & 255] << 16;
+		}
+	}
+}
+
+/* ------------------------------------------------------------------ */
+/* The bottom screen: the status display, rearranged.  The game draws it
+ * across the top and bottom of the frame (levelblit.c, DungeonPlay):
+ *
+ *   x 3-258, y 3-26     three lines: crystals, rooms explored, monsters cleared
+ *   x 316-427           "Reflect shield", "Circuit charge", "Circuit refill"
+ *   x 434-583           their meters (150 x 6), at y 3, 11, 19
+ *   x 612-639, y 2-25   lives, the lives bar and the hearts
+ *   x 3-90, y 469-476   "Psi Circuit"
+ *   x 110-637, y 469-477  the PSI circuit bar, with its value at x 115
+ *   x 608-639           the artifacts, 32 x 32, at y 47 + 35 i
+ */
+
+static void copy_block(int sx, int sy, int w, int h, int dx, int dy)
+{
+	int y;
+	for (y = 0; y < h; y++)
+		memcpy(bottom + (dy + y) * DS_W + dx, (const u8 *)screen->pixels + (sy + y) * screen->pitch + sx, w);
+}
+
+static void fill(int x, int y, int w, int h, u8 c)
+{
+	for (; h > 0; h--, y++) memset(bottom + y * DS_W + x, c, w);
+}
+
+/* The artifacts the player has, in their places in two rows, drawn as the
+ * game draws them (DrawArtifacts): from dat/i/artifact.png, colour 0
+ * transparent. */
+extern int artifacts[];
+
+static void draw_artifacts(void)
+{
+	static SDL_Surface *spr = NULL;
+	int i, x, y;
+	if (spr == NULL && (spr = IMG_Load("dat/i/artifact.png")) == NULL) return;
+	for (i = 0; i < 12; i++) {
+		int dx = 4 + (i % 6) * 42, dy = 120 + (i / 6) * 36;
+		if (!artifacts[i]) continue;
+		for (y = 0; y < 32; y++) {
+			const u8 *s = (const u8 *)spr->pixels + y * spr->pitch + i * 32;
+			u8 *d = bottom + (dy + y) * DS_W + dx;
+			for (x = 0; x < 32; x++)
+				if (s[x]) d[x] = s[x];
+		}
+	}
+}
+
+/* Text in the game's font (font_data), as the game draws it (draw_char):
+ * 255 is the colour, lower values blend it with what's beneath. */
+extern unsigned char font_data[128][8][8];
+
+static void draw_string(int x, int y, const char *s, u8 col)
+{
+	int px, py;
+	for (; *s; s++, x += 8) {
+		const unsigned char (*g)[8] = font_data[*s & 127];
+		for (py = 0; py < 8; py++) {
+			u8 *d = bottom + (y + py) * DS_W + x;
+			for (px = 0; px < 8; px++) {
+				int a = g[px][py];
+				if (a == 255) d[px] = col;
+				else if (a > 0) d[px] = (col * a + d[px] * (256 - a)) / 256;
+			}
+		}
+	}
+}
+
+/* The PSI circuit bar, as the game draws it (DrawCircuit), w pixels long
+ * at full charge rather than 520. */
+extern int magic_circuit, circuit_size;
+
+static void draw_circuit_bar(int x, int y, int w)
+{
+	static const u8 charging[5] = { 159, 183, 207, 231, 255 }, releasing[5] = { 72, 80, 96, 112, 128 };
+	const u8 *c = magic_circuit > 0 ? charging : releasing;
+	int len, i;
+	if (magic_circuit == 0 || circuit_size <= 0) return;
+	len = abs(magic_circuit) * (w - 8) / circuit_size;
+	for (i = 0; i < 5; i++) fill(x + i, y + i, len + 8 - 2 * i, 9 - 2 * i, c[i]);
+}
+
+static void compose_status(void)
+{
+	int i;
+	/* The background: the frame's status bar colours (0, 32, 64). */
+	memset(bottom, 64, sizeof(bottom));
+	fill(0, 0, DS_W, 1, 0); fill(0, DS_H - 1, DS_W, 1, 0);
+
+	copy_block(3, 2, 256 - 3, 25, 2, 4);                 /* crystals, explored, cleared */
+	for (i = 0; i < 3; i++) {                             /* the upgrades and their meters */
+		copy_block(316, 3 + 8 * i, 112, 7, 4, 36 + 17 * i);
+		copy_block(434, 3 + 8 * i, 150, 6, 4, 44 + 17 * i);
+	}
+	copy_block(612, 2, 28, 24, 220, 38);                  /* lives and hearts */
+	copy_block(3, 469, 88, 8, 4, 92);                     /* "Psi Circuit" */
+	{                                                     /* its value */
+		char buf[16];
+		int tenths = (abs(magic_circuit) + 5) / 10;        /* as "%.1f" of magic_circuit / 100 */
+		snprintf(buf, sizeof(buf), "%d.%d", tenths / 10, tenths % 10);
+		draw_string(100, 92, buf, 200);
+	}
+	draw_circuit_bar(4, 102, 248);
+	draw_artifacts();
+}
+
+/* ------------------------------------------------------------------ */
+/* Statistics */
+
+static u64 last_present = 0, stat_start = 0, stat_sleep = 0;
+static u64 half_us = 0, present_us = 0, mix_us = 0, worst_busy = 0, frame_start_sleep = 0, frame_start = 0;
+static unsigned long stat_frames = 0, slow_frames = 0;
+
+static void stats_reset(u64 now)
+{
+	stat_start = now;
+	stat_sleep = nds_sleep_us;
+	half_us = present_us = mix_us = worst_busy = 0;
+	stat_frames = slow_frames = 0;
+}
+
+void nds_stats_log(void)
+{
+	u64 now = nds_usec(), span = now - stat_start, busy = span - (nds_sleep_us - stat_sleep);
+	unsigned long n = stat_frames ? stat_frames : 1;
+	fprintf(stderr, "perf: %lu frames in %lu ms: busy %lu ms a frame (worst %lu), showing %lu.%lu (top %lu.%lu), mixing %lu.%lu; %lu over 33 ms\n",
+	        stat_frames, (unsigned long)(span / 1000), (unsigned long)(busy / n / 1000),
+	        (unsigned long)(worst_busy / 1000),
+	        (unsigned long)(present_us / n / 1000), (unsigned long)(present_us / n / 100 % 10),
+	        (unsigned long)(half_us / n / 1000), (unsigned long)(half_us / n / 100 % 10),
+	        (unsigned long)(mix_us / n / 1000), (unsigned long)(mix_us / n / 100 % 10), slow_frames);
+	stats_reset(now);
+}
+
+/* ------------------------------------------------------------------ */
+
+void SDL_UpdateRect(SDL_Surface *s, Sint32 x, Sint32 y, Uint32 w, Uint32 h)
+{
+	u64 t0, t1, t2, busy;
+	(void)x; (void)y; (void)w; (void)h;
+	if (s != screen) return;
+
+	t0 = nds_usec();
+	half_size(64, 48);
+	half_us += nds_usec() - t0;
+	/* The bottom screen changes slowly: it's updated every other frame. */
+	if (port_frames_shown & 1) {
+		if (play_frame) compose_status();
+		else copy_block((640 - DS_W) / 2, (480 - DS_H) / 2, DS_W, DS_H, 0, 0);
+		DC_FlushRange(bottom, sizeof(bottom));
+		dmaCopy(bottom, bgGetGfxPtr(bottom_bg), sizeof(bottom));
+	}
+	play_frame = 0;
+	t1 = nds_usec();
+	nds_mix_frame();
+	t2 = nds_usec();
+
+	/* This frame's busy time: since the last frame went up, less the time
+	 * spent waiting. */
+	if (frame_start) {
+		busy = (t2 - frame_start) - (nds_sleep_us - frame_start_sleep);
+		if (busy > worst_busy) worst_busy = busy;
+		if (busy > 33000) slow_frames++;
+	}
+	frame_start = t2;
+	frame_start_sleep = nds_sleep_us;
+	present_us += t1 - t0;
+	mix_us += t2 - t1;
+	stat_frames++;
+
+	if (last_present) {
+		u64 ms = (t2 - last_present) / 1000;
+		port_frame_hist[ms < 63 ? ms : 63]++;
+	}
+	last_present = t2;
+	port_frames_shown++;
+	if (!stat_start) stats_reset(t2);
+}
+
+int SDL_SetPalette(SDL_Surface *s, int flags, SDL_Color *colors, int first, int n)
+{
+	int i;
+	if (s == NULL || colors == NULL) return 0;
+	if (first < 0 || n <= 0 || first + n > 256) return 0;
+	if ((flags & SDL_LOGPAL) || s != screen)
+		memcpy(s->format->palette->colors + first, colors, n * sizeof(SDL_Color));
+	if (!(flags & SDL_PHYSPAL) || s != screen) return 1;
+	memcpy(hw_palette + first, colors, n * sizeof(SDL_Color));
+	for (i = first; i < first + n; i++) {
+		const SDL_Color *c = &colors[i - first];
+		pal15[i] = 0x8000 | RGB15(c->r >> 3, c->g >> 3, c->b >> 3);
+		BG_PALETTE_SUB[i] = RGB15(c->r >> 3, c->g >> 3, c->b >> 3);
+	}
+	return 1;
+}
+
+/* ------------------------------------------------------------------ */
+/* Test hooks */
+
+long port_video_verify(void)
+{
+	return screen ? 0 : -1;
+}
+
+const char *port_video_info(void)
+{
+	return "top: the middle of the frame at half size; bottom: the status display";
+}
+
+static void put16(u8 *p, unsigned v) { p[0] = v; p[1] = v >> 8; }
+static void put32(u8 *p, unsigned long v) { p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24; }
+
+/* A 24-bit BMP, compressed and written to the log as hex lines
+ * ("shot <name> <hex>"), which ports/dreamcast/shots.py turns back into
+ * files.  pixel(x, y) gives each pixel as 0xRRGGBB. */
+static int log_bmp(const char *file, int w, int h, u32 (*pixel)(int x, int y))
+{
+	int row_size = (w * 3 + 3) & ~3, x, y;
+	unsigned long size = 54 + (unsigned long)row_size * h;
+	uLongf zsize = compressBound(size);
+	u8 *bmp = calloc(1, size), *z = malloc(zsize), *p;
+
+	if (bmp == NULL || z == NULL) { free(bmp); free(z); return -1; }
+	bmp[0] = 'B'; bmp[1] = 'M';
+	put32(bmp + 2, size);
+	put32(bmp + 10, 54);
+	put32(bmp + 14, 40);
+	put32(bmp + 18, w);
+	put32(bmp + 22, h);
+	put16(bmp + 26, 1);
+	put16(bmp + 28, 24);
+	put32(bmp + 34, size - 54);
+	for (y = 0; y < h; y++) {
+		p = bmp + 54 + (unsigned long)(h - 1 - y) * row_size;
+		for (x = 0; x < w; x++, p += 3) {
+			u32 c = pixel(x, y);
+			p[0] = c; p[1] = c >> 8; p[2] = c >> 16;
+		}
+	}
+	if (compress2(z, &zsize, bmp, size, 6) == Z_OK) {
+		unsigned long off;
+		for (off = 0; off < zsize; off += 48) {
+			char line[200], *o = line;
+			unsigned long j, n = zsize - off < 48 ? zsize - off : 48;
+			o += sprintf(o, "shot %s ", file);
+			for (j = 0; j < n; j++) o += sprintf(o, "%02x", z[off + j]);
+			fprintf(stderr, "%s\n", line);
+		}
+	}
+	free(bmp);
+	free(z);
+	return 0;
+}
+
+static u32 frame_pixel(int x, int y)
+{
+	const SDL_Color *c = &hw_palette[((const u8 *)screen->pixels)[y * screen->pitch + x]];
+	return (u32)c->r << 16 | c->g << 8 | c->b;
+}
+
+static u32 top_pixel(int x, int y)
+{
+	u16 c = ((const u16 *)bgGetGfxPtr(top_bg))[y * DS_W + x];
+	return (u32)(c & 31) << 19 | (u32)((c >> 5) & 31) << 11 | (u32)((c >> 10) & 31) << 3;
+}
+
+static u32 bottom_pixel(int x, int y)
+{
+	const SDL_Color *c = &hw_palette[bottom[y * DS_W + x]];
+	return (u32)c->r << 16 | c->g << 8 | c->b;
+}
+
+/* 's': the game's whole frame.  The DS screens are saved with it, as
+ * TOPnn.BMP and BOTnn.BMP. */
+int port_save_displayed(const char *file)
+{
+	char name[32];
+	const char *num = file + strcspn(file, "0123456789");
+	if (screen == NULL) return -1;
+	log_bmp(file, screen->w, screen->h, frame_pixel);
+	snprintf(name, sizeof(name), "TOP%.2s.BMP", num);
+	log_bmp(name, DS_W, DS_H, top_pixel);
+	snprintf(name, sizeof(name), "BOT%.2s.BMP", num);
+	log_bmp(name, DS_W, DS_H, bottom_pixel);
+	return 0;
+}

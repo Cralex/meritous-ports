@@ -378,6 +378,10 @@ void DummyEventPoll()
 int DungeonPlay(char *fname);
 
 void ClearInput();
+#ifdef MERITOUS_PORT_HUD
+void port_play_frame(void);
+void port_world_clip(int on);
+#endif
 
 /* Says the saved game couldn't be loaded, until the player confirms; the
  * title screen then comes back, so a new game can be started. */
@@ -1009,6 +1013,11 @@ int DungeonPlay(char *fname)
 
 		if (!map_enabled) {
 			ScrollTo(player_x + PLAYERW/2 - 320, player_y + PLAYERH/2 - 240);
+#ifdef MERITOUS_PORT_HUD
+			/* A port that shows only part of the play area can clip the
+			 * world's drawing to it (the status display is drawn after). */
+			port_world_clip(1);
+#endif
 			DrawLevel(scroll_x, scroll_y, 1, 1);
 			//DrawLevel(player_x + 8 - 320, player_y + 12 - 240);
 
@@ -1040,6 +1049,9 @@ int DungeonPlay(char *fname)
 				BossControl();
 			}
 			DrawEntities();
+#ifdef MERITOUS_PORT_HUD
+			port_world_clip(0);
+#endif
 			if (!game_paused) MoveEntities();
 
 			if (boss_fight_mode == 2) {
@@ -1277,6 +1289,11 @@ int DungeonPlay(char *fname)
 			draw_text((640 - strlen(TXT_CONFIRM) * 8) / 2, (480 - 8) / 2 + 4, TXT_CONFIRM, 255);
 		}
 
+#ifdef MERITOUS_PORT_HUD
+		/* Tells a port with a screen of its own for the status display that
+		 * this frame is one of play, with the display in its usual place. */
+		port_play_frame();
+#endif
 		VideoUpdate();
 
 		MusicUpdate();
