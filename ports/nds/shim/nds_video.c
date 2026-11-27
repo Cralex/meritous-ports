@@ -395,6 +395,58 @@ static void draw_panel(void)
 	}
 }
 
+/* ------------------------------------------------------------------ */
+/* The map (DisplayAutomap in gamemap.c), opened in play.  The game draws:
+ *
+ *   x 2-433, y 31-462      the main map: 54x54 cells of 8x8, the cursor's
+ *                          cell in the middle (at 218, 247)
+ *   x 437-636, y 32-231    the whole dungeon (200x200)
+ *   x 437-636, y 235-463   a minimap, a pixel a cell (200x229), with a frame
+ *                          around the part the main map shows
+ *
+ * On the DS: the top screen shows the main map at full size, 32x24 cells
+ * around the cursor; the bottom screen shows the minimap at full size
+ * around the cursor, and the whole dungeon beside it, shrunk. */
+extern int map_enabled, c_scroll_x, c_scroll_y;
+
+static void map_top(void)
+{
+	const u8 *src = (const u8 *)screen->pixels + (247 + 4 - DS_H / 2) * screen->pitch + (218 + 4 - DS_W / 2);
+	u16 *dst = (u16 *)bgGetGfxPtr(top_bg);
+	int x, y;
+	for (y = 0; y < DS_H; y++, src += screen->pitch)
+		for (x = 0; x < DS_W; x++) *dst++ = pal15[src[x]];
+}
+
+static void map_bottom(void)
+{
+	/* Where the minimap's frame is (as DisplayAutomap works it out). */
+	int mx = c_scroll_x / 32 - 100, my = c_scroll_y / 32 - 229 / 2, cx, cy, x, y;
+	const int mw = 168;
+	if (mx < 0) mx = 0;
+	if (my < 0) my = 0;
+	if (mx >= 512 - 200) mx = 512 - 200 - 1;
+	if (my >= 512 - 229) my = 512 - 229 - 1;
+	cx = c_scroll_x / 32 - mx + 437;                   /* the frame's middle */
+	cy = c_scroll_y / 32 - my + 235;
+	cx -= mw / 2;
+	cy -= DS_H / 2;
+	if (cx < 437) cx = 437;
+	if (cx > 437 + 200 - mw) cx = 437 + 200 - mw;
+	if (cy < 235) cy = 235;
+	if (cy > 235 + 229 - DS_H) cy = 235 + 229 - DS_H;
+
+	memset(bottom, 64, sizeof(bottom));
+	copy_block(cx, cy, mw, DS_H, 0, 0);
+	fill(mw, 0, 2, DS_H, 0);
+	/* The whole dungeon, shrunk to 80x80 (nearest). */
+	for (y = 0; y < 80; y++) {
+		const u8 *s = (const u8 *)screen->pixels + (32 + y * 200 / 80) * screen->pitch + 437;
+		u8 *d = bottom + (6 + y) * DS_W + mw + 6;
+		for (x = 0; x < 80; x++) d[x] = s[x * 200 / 80];
+	}
+}
+
 static void compose_status(void)
 {
 	int i;
@@ -459,12 +511,18 @@ void SDL_UpdateRect(SDL_Surface *s, Sint32 x, Sint32 y, Uint32 w, Uint32 h)
 	if (s != screen) return;
 
 	t0 = nds_usec();
-	half_size(64, 48);
-	if (play_frame && n_texts) draw_ellipses();
+	if (play_frame && map_enabled) map_top();
+	else {
+		half_size(64, 48);
+		if (play_frame && n_texts) draw_ellipses();
+	}
 	half_us += nds_usec() - t0;
 	/* The bottom screen changes slowly: it's updated every other frame. */
 	if (port_frames_shown & 1) {
-		if (play_frame) compose_status();
+		if (play_frame && map_enabled) {
+			map_bottom();
+			if (n_texts) draw_panel();
+		} else if (play_frame) compose_status();
 		else copy_block((640 - DS_W) / 2, (480 - DS_H) / 2, DS_W, DS_H, 0, 0);
 		DC_FlushRange(bottom, sizeof(bottom));
 		dmaCopy(bottom, bgGetGfxPtr(bottom_bg), sizeof(bottom));
