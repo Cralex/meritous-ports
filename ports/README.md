@@ -6,6 +6,7 @@ This directory holds ports of Meritous to systems that have no SDL 1.2:
 |---|---|---|---|
 | MS-DOS (DJGPP), DOSBox | [`dos/`](dos/README.md) | `make -f Makefile.dos` | `build-dos/meritous/` |
 | Sega Dreamcast (KallistiOS) | [`dreamcast/`](dreamcast/README.md) | `ports/dreamcast/build.sh` | `build-dc/meritous.cdi` |
+| Classic Mac OS, PowerPC (Retro68) | [`macos/`](macos/README.md) | `ports/macos/build.sh` | `build-mac/Meritous.dsk` |
 
 The game code in `src/` is shared with the original SDL version. It still calls SDL 1.2, SDL_image, SDL_mixer and zlib; each port supplies those calls. The changes to it are:
 
@@ -24,8 +25,11 @@ ports/
 ├── dos/
 │   ├── shim/          DOS backend: VESA video, Sound Blaster, keyboard
 │   └── third_party/   CWSDPMI
-└── dreamcast/
-    └── shim/          Dreamcast backend: framebuffer, AICA stream, controllers
+├── dreamcast/
+│   └── shim/          Dreamcast backend: framebuffer, AICA stream, controllers
+└── macos/
+    ├── shim/          classic Mac OS backend: screen memory, Sound Manager, keyboard
+    └── test/          QEMU test runner and its helpers
 ```
 
 ### The common shim
@@ -36,13 +40,13 @@ ports/
 |---|---|
 | `SDL.h`, `SDL/SDL.h`, `SDL_mixer.h`, `SDL_image.h` | The API the game includes |
 | `surface.c` | 8-bit paletted surfaces, color-keyed blits with SDL 1.2 clipping, fills, BMP writer |
-| `mixer.c` | SDL_mixer: a 16-channel mixer for the WAV effects and libxmp-lite for the MOD/S3M/XM music |
+| `mixer.c` | SDL_mixer: a 16-channel mixer for the WAV effects and libxmp-lite for the MOD/S3M/XM music (read into memory and loaded from there) |
 | `image.c` | `IMG_Load` for the PNGs: decodes them with zlib a piece at a time, keeping the sound fed between pieces, and leaves any other kind of PNG to stb_image |
 | `events.c` | Event queue, `SDL_PollEvent`, errors, joystick stubs (gamepads are turned into key events) |
 | `test.c` | Scripted input and checks for unattended testing |
 | `port.h` | The interface between the common code and a backend |
 
-A backend provides the screen (`SDL_SetVideoMode`, `SDL_UpdateRect`, `SDL_SetPalette`), sound output (`port_audio_start` and friends, which feed the common mixer), input (`port_input_poll`), timing (`SDL_GetTicks`, `SDL_Delay`), start-up and shutdown, and a few test hooks. `port.h` describes each one. A new port mostly means writing these, plus a makefile modelled on `Makefile.dos` or `Makefile.dreamcast`.
+A backend provides the screen (`SDL_SetVideoMode`, `SDL_UpdateRect`, `SDL_SetPalette`), sound output (`port_audio_start` and friends, which feed the common mixer), input (`port_input_poll`), timing (`SDL_GetTicks`, `SDL_Delay`), start-up and shutdown, and a few test hooks. `port.h` describes each one. A new port mostly means writing these, plus a makefile modelled on `Makefile.dos`, `Makefile.dreamcast` or `Makefile.macos`.
 
 Third-party code, all unmodified:
 
@@ -52,7 +56,7 @@ Third-party code, all unmodified:
 
 ## Scripted testing
 
-Every port can run a script of timed commands, so it can be checked in an emulator without anyone at the controls. How the script is found differs: the `MERITOUS_SCRIPT` variable on DOS, a `TEST.TXT` on the disc on the Dreamcast. Each line is `<ms> <command> [<key>]`, timed from start-up:
+Every port can run a script of timed commands, so it can be checked in an emulator without anyone at the controls. How the script is found differs: the `MERITOUS_SCRIPT` variable on DOS, a `TEST.TXT` on the disc on the Dreamcast, a `TEST.TXT` in the game's folder on the Mac. Each line is `<ms> <command> [<key>]`, timed from start-up:
 
 | Line | Action |
 |---|---|

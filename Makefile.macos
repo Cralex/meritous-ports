@@ -1,0 +1,124 @@
+#
+#   Makefile.macos - build Meritous for classic Mac OS (PowerPC, Mac OS 8.6
+#   to 9.2) with Retro68.
+#
+#   make -f Makefile.macos          builds build-mac/Meritous.dsk, an HFS disk
+#                                   image with a "Meritous" folder holding the
+#                                   application and its data
+#   make -f Makefile.macos app      builds only build-mac/Meritous.bin (MacBinary)
+#   make -f Makefile.macos clean
+#
+#   Run it where Retro68's PowerPC toolchain is on the PATH, or use
+#   ports/macos/build.sh, which runs it in the ghcr.io/autc04/retro68 Docker
+#   image.  See ports/macos/README.md.
+#
+RETRO68 ?= /Retro68-build/toolchain
+CC       = $(RETRO68)/bin/powerpc-apple-macos-gcc
+AR       = $(RETRO68)/bin/powerpc-apple-macos-ar
+MAKEPEF  = $(RETRO68)/bin/MakePEF
+REZ      = $(RETRO68)/bin/Rez
+RINCLUDES = $(RETRO68)/powerpc-apple-macos/RIncludes
+HFS      = $(RETRO68)/bin
+
+B   = build-mac
+C   = ports/common
+MAC = ports/macos
+TP  = $(C)/third_party
+
+# gnu17: the game declares functions as f() and calls them with arguments,
+# which C23 rejects.  -fsigned-char: the game was written for x86, where
+# char is signed; on PowerPC it is unsigned by default.
+CFLAGS_BASE = -O2 -std=gnu17 -fno-strict-aliasing -fsigned-char
+# The game and the common shim name files "dat/...": mac_compat.h turns
+# those into Mac paths.
+CFLAGS_GAME = $(CFLAGS_BASE) -Wno-unused-variable -Wno-unused-but-set-variable \
+              -I$(C)/shim -I$(TP)/zlib -include $(MAC)/shim/mac_compat.h
+CFLAGS_COMMON = $(CFLAGS_BASE) -Wno-unused-function -I$(C)/shim -I$(TP)/stb -I$(TP)/zlib \
+              -I$(TP)/libxmp-lite/include/libxmp-lite -DLIBXMP_STATIC \
+              -include $(MAC)/shim/mac_compat.h
+CFLAGS_SHIM = $(CFLAGS_BASE) -I$(C)/shim -I$(MAC)/shim -I$(TP)/zlib
+CFLAGS_XMP  = $(CFLAGS_BASE) -w -DLIBXMP_CORE_PLAYER -DLIBXMP_CORE_DISABLE_IT \
+              -DLIBXMP_STATIC -I$(TP)/libxmp-lite/include/libxmp-lite -I$(TP)/libxmp-lite/src
+CFLAGS_ZLIB = $(CFLAGS_BASE) -w -DHAVE_UNISTD_H
+
+GAME_SRC   = levelblit mapgen demon gamemap tiles save help audio boss ending gamepad
+COMMON_SRC = events surface mixer image test
+SHIM_SRC   = mac_sys mac_video mac_audio
+XMP_SRC    = virtual format period player read_event misc dataio lfo scan control \
+             filter effects flow mixer mix_all load_helpers load filetype hio smix \
+             memio rng loaders/common loaders/sample loaders/xm_load \
+             loaders/mod_load loaders/s3m_load
+ZLIB_SRC   = adler32 crc32 deflate inflate inffast inftrees trees zutil \
+             gzlib gzread gzwrite gzclose
+
+GAME_OBJ   = $(addprefix $(B)/game/,$(addsuffix .o,$(GAME_SRC)))
+COMMON_OBJ = $(addprefix $(B)/common/,$(addsuffix .o,$(COMMON_SRC)))
+SHIM_OBJ   = $(addprefix $(B)/shim/,$(addsuffix .o,$(SHIM_SRC)))
+XMP_OBJ    = $(addprefix $(B)/xmp/,$(addsuffix .o,$(XMP_SRC)))
+ZLIB_OBJ   = $(addprefix $(B)/zlib/,$(addsuffix .o,$(ZLIB_SRC)))
+SHIM_HDR   = $(wildcard $(C)/shim/*.h) $(wildcard $(MAC)/shim/*.h)
+
+CREATOR = MRTS
+
+.PHONY: all app launcher clean
+all: $(B)/Meritous.dsk
+app: $(B)/Meritous.bin
+launcher: $(B)/LaunchMeritous.bin
+
+$(B)/game/%.o: src/%.c $(MAC)/shim/mac_compat.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_GAME) -c -o $@ $<
+
+$(B)/common/%.o: $(C)/shim/%.c $(SHIM_HDR)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_COMMON) -c -o $@ $<
+
+$(B)/shim/%.o: $(MAC)/shim/%.c $(SHIM_HDR)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_SHIM) -c -o $@ $<
+
+$(B)/xmp/%.o: $(TP)/libxmp-lite/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_XMP) -c -o $@ $<
+
+$(B)/zlib/%.o: $(TP)/zlib/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_ZLIB) -c -o $@ $<
+
+$(B)/libxmp.a: $(XMP_OBJ)
+	rm -f $@; $(AR) rcs $@ $^
+
+$(B)/libz.a: $(ZLIB_OBJ)
+	rm -f $@; $(AR) rcs $@ $^
+
+$(B)/Meritous.xcoff: $(GAME_OBJ) $(COMMON_OBJ) $(SHIM_OBJ) $(B)/libxmp.a $(B)/libz.a
+	$(CC) -o $@ $(GAME_OBJ) $(COMMON_OBJ) $(SHIM_OBJ) $(B)/libxmp.a $(B)/libz.a -lm
+
+$(B)/Meritous.pef: $(B)/Meritous.xcoff
+	$(MAKEPEF) $< -o $@
+
+# The Finder icons, from the game's own window icon.
+$(B)/icon.r: dat/i/icon.png dat/d/iconmask.dat $(MAC)/mkicon.py
+	@mkdir -p $(B)
+	python3 $(MAC)/mkicon.py dat/i/icon.png dat/d/iconmask.dat $@
+
+# The application, as MacBinary: the PEF code in the data fork, and the
+# resources from meritous.r, with the Finder's "has bundle" flag set.
+$(B)/Meritous.bin: $(B)/Meritous.pef $(MAC)/meritous.r $(B)/icon.r $(MAC)/setbundle.py
+	$(REZ) -I$(RINCLUDES) -I$(B) $(MAC)/meritous.r -o $@ -t APPL -c $(CREATOR) --data $<
+	python3 $(MAC)/setbundle.py $@
+
+# An HFS disk image with a "Meritous" folder: the application and dat/.
+$(B)/Meritous.dsk: $(B)/Meritous.bin $(shell find dat -type f) $(MAC)/mkdisk.sh
+	HFS=$(HFS) sh $(MAC)/mkdisk.sh $@ $(B)/Meritous.bin
+
+# For unattended tests: an app for Startup Items that starts the game.
+$(B)/LaunchMeritous.bin: $(MAC)/test/launcher.c
+	@mkdir -p $(B)/launcher
+	$(CC) -O2 -o $(B)/launcher/launcher.xcoff $<
+	$(MAKEPEF) $(B)/launcher/launcher.xcoff -o $(B)/launcher/launcher.pef
+	$(REZ) -I$(RINCLUDES) $(RINCLUDES)/RetroPPCAPPL.r -DCFRAG_NAME="\"Launch Meritous\"" \
+		-o $@ -t APPL -c MRTL --data $(B)/launcher/launcher.pef
+
+clean:
+	rm -rf $(B)

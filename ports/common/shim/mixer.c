@@ -158,6 +158,7 @@ struct Mix_Music {
 
 static xmp_context xmp = NULL;
 static Mix_Music *current_music = NULL;
+static unsigned char *module_data = NULL;   /* the current module's file */
 static int music_active = 0;
 static int music_loops = 0;          /* xmp loop argument: 0 = forever */
 static int music_volume = MIX_MAX_VOLUME;
@@ -390,6 +391,8 @@ int Mix_HaltMusic(void)
 	}
 	current_music = NULL;
 	port_audio_unlock();
+	free(module_data);
+	module_data = NULL;
 	return 0;
 }
 
@@ -401,16 +404,45 @@ void Mix_FreeMusic(Mix_Music *music)
 	free(music);
 }
 
-/* The module is loaded without holding the audio lock, so a mixer thread
- * keeps playing the effects while a slow disc read is in progress: with
- * music_active clear, render() does not touch the xmp context. */
+/* Reads a whole file, calling port_audio_pump() between pieces. */
+static unsigned char *read_whole(const char *file, long *len)
+{
+	FILE *f = fopen(file, "rb");
+	unsigned char *buf = NULL;
+	long n, done = 0;
+	if (f == NULL) return NULL;
+	if (fseek(f, 0, SEEK_END) == 0 && (n = ftell(f)) > 0 && fseek(f, 0, SEEK_SET) == 0
+	    && (buf = malloc(n)) != NULL) {
+		while (done < n) {
+			size_t piece = n - done > 16384 ? 16384 : (size_t)(n - done);
+			if (fread(buf + done, 1, piece, f) != piece) break;
+			done += piece;
+			port_audio_pump();
+		}
+		if (done != n) { free(buf); buf = NULL; }
+	}
+	fclose(f);
+	*len = done;
+	return buf;
+}
+
+/* The module is read into memory and loaded from there (libxmp's own file
+ * loader needs stat(), which not every port's C library has), without
+ * holding the audio lock, so a mixer thread keeps playing the effects
+ * while a slow disc read is in progress: with music_active clear, render()
+ * does not touch the xmp context.  libxmp may refer to the module data
+ * until it is released, so the buffer is kept until then. */
 int Mix_PlayMusic(Mix_Music *music, int loops)
 {
 	int ok;
+	long len;
 	Mix_HaltMusic();
 	if (music == NULL || !audio_running || xmp == NULL) return -1;
-	if (xmp_load_module(xmp, music->path) != 0) {
+	module_data = read_whole(music->path, &len);
+	if (module_data == NULL || xmp_load_module_from_memory(xmp, module_data, len) != 0) {
 		fprintf(stderr, "Mix_PlayMusic: cannot load %s\n", music->path);
+		free(module_data);
+		module_data = NULL;
 		return -1;
 	}
 	port_audio_lock();
