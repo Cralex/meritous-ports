@@ -1,8 +1,7 @@
 #
 #   Makefile.nds - build Meritous for the Nintendo DSi (in DSi mode) with
-#   devkitARM, libnds and calico.  Work in progress: play works, with the
-#   status display on the bottom screen; the text screens aren't laid out
-#   for the DS yet, and there is no saving or sound output.
+#   devkitARM, libnds and calico.  Work in progress: the ending isn't laid
+#   out for the DS yet.
 #
 #   make -f Makefile.nds          builds build-nds/meritous.nds
 #   make -f Makefile.nds test-nds TEST_SCRIPT=path/to/TEST.TXT
@@ -38,10 +37,12 @@ CFLAGS_BASE = $(ARCH) -O2 -std=gnu17 -fno-strict-aliasing -fsigned-char -ffuncti
 # MERITOUS_DREAMCAST_BUTTONS: prompts name the controller's buttons
 # (src/keynames.h); the layout follows the GameCube's.  MERITOUS_PORT_HUD:
 # the game says which frames are of play, so the status display can go on
-# the bottom screen (port_play_frame in nds_video.c).
+# the bottom screen (port_play_frame in nds_video.c).  MERITOUS_SAVE_WARNING:
+# the title screen says when there's nowhere to save (port_save_warning in
+# nds_sys.c).
 CFLAGS_GAME = $(CFLAGS_BASE) -Wno-unused-variable -Wno-unused-but-set-variable \
               -I$(C)/shim -I$(TP)/zlib -include $(NDS)/shim/nds_compat.h -DMERITOUS_DREAMCAST_BUTTONS \
-              -DMERITOUS_PORT_HUD
+              -DMERITOUS_PORT_HUD -DMERITOUS_SAVE_WARNING
 CFLAGS_COMMON = $(CFLAGS_BASE) -Wno-unused-function -I$(C)/shim -I$(TP)/stb -I$(TP)/zlib \
               -I$(TP)/libxmp-lite/include/libxmp-lite -DLIBXMP_STATIC -include $(NDS)/shim/nds_compat.h
 CFLAGS_SHIM = $(CFLAGS_BASE) -I$(C)/shim -I$(NDS)/shim -I$(TP)/zlib
@@ -49,7 +50,7 @@ CFLAGS_XMP  = $(CFLAGS_BASE) -w -DLIBXMP_CORE_PLAYER -DLIBXMP_CORE_DISABLE_IT \
               -DLIBXMP_STATIC -I$(TP)/libxmp-lite/include/libxmp-lite -I$(TP)/libxmp-lite/src
 CFLAGS_ZLIB = $(CFLAGS_BASE) -w -DHAVE_UNISTD_H
 LDFLAGS = -specs=$(CALICO)/share/ds9.specs $(ARCH) -Wl,-Map,$(B)/meritous.map -Wl,--gc-sections
-LIBS    = -L$(CALICO)/lib -L$(LIBNDS)/lib -lnds9 -lcalico_ds9 -lm
+LIBS    = -L$(CALICO)/lib -L$(LIBNDS)/lib -lfat -lmm9 -lnds9 -lcalico_ds9 -lm
 BIN2S   = $(DEVKITPRO)/tools/bin/bin2s
 
 GAME_SRC   = levelblit mapgen demon gamemap tiles save help audio boss ending gamepad

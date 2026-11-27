@@ -14,10 +14,10 @@
  *   yet: the top screen shows the frame at half size, and the bottom the
  *   256x192 middle of it at full size, where most menus and prompts are.
  *
- * Each frame, a frame's worth of sound is also mixed (see nds_sys.c), and
- * statistics are kept: frame intervals, the time each frame the game is
- * busy (not in SDL_Delay), and the share of it spent showing frames and
- * mixing.  They go to the log on the test command 'p'.
+ * Statistics are kept: frame intervals, the time each frame the game is
+ * busy (not in SDL_Delay, which includes sound mixed by maxmod's thread
+ * meanwhile), and the share of it spent showing frames.  They go to the
+ * log on the test command 'p'.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -193,6 +193,14 @@ static void texts_clear(void)
  * (play, or the title), and the bottom one shows the progress box at full
  * size, every frame.  Its text stays in the frame. */
 static int progress_frame = 0;
+
+void port_progress_frame(void);
+
+/* A notice (nds_sys.c, show_notice) shows like a progress box. */
+void nds_notice_frame(void)
+{
+	port_progress_frame();
+}
 
 void port_progress_frame(void)
 {
@@ -666,8 +674,7 @@ void SDL_UpdateRect(SDL_Surface *s, Sint32 x, Sint32 y, Uint32 w, Uint32 h)
 	progress_frame = 0;
 	texts_clear();
 	t1 = nds_usec();
-	nds_mix_frame();
-	t2 = nds_usec();
+	t2 = t1;
 
 	/* This frame's busy time: since the last frame went up, less the time
 	 * spent waiting. */

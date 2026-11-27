@@ -11,7 +11,9 @@
 # NAND is copied to build-nds/melonds once, and melonDS uses the copy.
 #
 # melonDS has a single settings file, so the run saves it, switches it to
-# DSi mode with these files, and puts it back afterwards.  Don't use melonDS
+# DSi mode with these files and an SD card image of its own
+# (build-nds/melonds/dsisd.bin, kept between runs), and puts it back
+# afterwards.  Don't use melonDS
 # while a test runs.  The speed limit is turned off: emulated time follows
 # emulated cycles, so the timings don't depend on the host.  MELONDS sets
 # the program (default: the macOS app in /Applications); TIMEOUT (seconds,
@@ -43,6 +45,11 @@ want = {
     "Emu": {"ConsoleType": "1", "ExternalBIOSEnable": "false", "DirectBoot": "true"},
     "JIT": {"Enable": "false"},
     "Instance0.Window0": {"ScreenSizing": "0"},     # both screens, the same size
+    # An SD card for the DSi, kept between runs (one can save, the next
+    # continue).  melonDS 1.1's card doesn't get past calico's SD driver's
+    # set-up, so the game finds no SD card; on a DSi or 3DS it does.
+    "DSi.SD": {"Enable": "true", "ImagePath": f'"{work}/dsisd.bin"', "ImageSize": "1", "ReadOnly": "false",
+               "FolderSync": "false"},
     "DSi": {"BIOS9Path": f'"{files}/dsi_bios9.bin"', "BIOS7Path": f'"{files}/dsi_bios7.bin"',
             "FirmwarePath": f'"{files}/dsi_firmware.bin"', "NANDPath": f'"{work}/dsi_nand.bin"',
             "FullBIOSBoot": "false"},

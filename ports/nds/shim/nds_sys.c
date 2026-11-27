@@ -5,8 +5,9 @@
  *
  * The game draws 640x480 frames, which nds_video.c fits onto the two DS
  * screens.  The data is built into the program (data_pak, as on the
- * GameCube), and fopen() reads it from memory.  Sound is mixed every
- * frame, so its cost counts, but not played yet.  Saving goes nowhere yet.
+ * GameCube), and fopen() reads it from memory.  Saves go in the folder
+ * meritous on the SD card (or a flashcart's card), as normal gzip saves.
+ * Sound is mixed by the shared mixer and streamed through maxmod.
  *
  * The game's main() is compiled as meritous_main() and runs in a thread
  * with a 4 MB stack: it keeps a 640x480 int array (1.2 MB) on the stack.
@@ -18,6 +19,10 @@
 #include <malloc.h>
 #include <nds.h>
 #include <errno.h>
+#include <sys/stat.h>
+#include <fat.h>
+#include <maxmod9.h>
+#include <zlib.h>
 
 #include "SDL.h"
 #include "port.h"
@@ -58,23 +63,151 @@ static const void *data_find(const char *path, size_t *size)
 	return NULL;
 }
 
-/* fopen() for the game (nds_compat.h): files are read from the archive.
- * There is nowhere to write files. */
+/* The save folder: meritous on the DSi's SD card, else on the card of a
+ * flashcart (libfat's sd: and fat:).  A folder of its own, since a DS's
+ * games usually share one.  Empty if there's nowhere to save. */
+static char save_dir[32] = "";
+
+static int writable(const char *dir)
+{
+	char path[64];
+	FILE *f;
+	snprintf(path, sizeof(path), "%s/.meritous-test", dir);
+	f = fopen(path, "wb");
+	if (f == NULL) return 0;
+	fclose(f);
+	remove(path);
+	return 1;
+}
+
+static void find_save_dir(void)
+{
+	static const char *const dirs[] = { "sd:/meritous", "fat:/meritous" };
+	int i;
+	if (!fatInitDefault()) {
+		fprintf(stderr, "meritous: no SD card: games can't be saved\n");
+		return;
+	}
+	for (i = 0; i < 2; i++) {
+		mkdir(dirs[i], 0777);
+		if (writable(dirs[i])) {
+			snprintf(save_dir, sizeof(save_dir), "%s", dirs[i]);
+			fprintf(stderr, "meritous: saves go in %s\n", save_dir);
+			return;
+		}
+	}
+	fprintf(stderr, "meritous: the SD card can't be written to: games can't be saved\n");
+}
+
+static int is_data(const char *path)
+{
+	while (path[0] == '.' && path[1] == '/') path += 2;
+	return strncmp(path, "dat/", 4) == 0 || strcmp(path, SCRIPT) == 0;
+}
+
+static int save_path(const char *path, char *buf, size_t size)
+{
+	if (save_dir[0] == 0) return 0;
+	while (path[0] == '.' && path[1] == '/') path += 2;
+	snprintf(buf, size, "%s/%s", save_dir, path);
+	return 1;
+}
+
+/* fopen() for the game (nds_compat.h): the data from the archive, anything
+ * else (the saved game) from the save folder. */
 FILE *nds_fopen(const char *path, const char *mode)
 {
-	size_t size;
-	const void *data;
-
-	if (strchr(mode, 'w') || strchr(mode, 'a') || strchr(mode, '+')) {
-		errno = EROFS;
-		return NULL;
+	char buf[96];
+	if (is_data(path)) {
+		size_t size;
+		const void *data = data_find(path, &size);
+		if (data == NULL || strchr(mode, 'w') || strchr(mode, 'a') || strchr(mode, '+')) {
+			errno = data == NULL ? ENOENT : EROFS;
+			return NULL;
+		}
+		return fmemopen((void *)data, size, "rb");
 	}
-	data = data_find(path, &size);
-	if (data == NULL) {
+	if (!save_path(path, buf, sizeof(buf))) {
 		errno = ENOENT;
 		return NULL;
 	}
-	return fmemopen((void *)data, size, "rb");
+	return fopen(buf, mode);
+}
+
+/* For the title screen (MERITOUS_SAVE_WARNING): whether there's a save
+ * folder.  It's found at start-up. */
+const char *port_save_warning(int *changed)
+{
+	*changed = 0;
+	return save_dir[0] ? NULL : "No SD card: no saving.";
+}
+
+/* A notice over the frame for three seconds (the progress box's place, so
+ * the bottom screen shows it whole: lines of up to 31 characters). */
+void DrawRect(int x, int y, int w, int h, unsigned char c);
+void draw_text(int x, int y, char *str, Uint8 tcol);
+void VideoUpdate(void);
+
+static void show_notice(const char *line1, const char *line2)
+{
+	nds_notice_frame();
+	DrawRect(194, 210, 252, 60, 80);
+	DrawRect(196, 212, 248, 56, 20);
+	draw_text(320 - (int)strlen(line1) * 4, 224, (char *)line1, 255);
+	draw_text(320 - (int)strlen(line2) * 4, 244, (char *)line2, 200);
+	VideoUpdate();
+	/* Three seconds, taking events meanwhile (a test script's are handled
+	 * then; buttons pressed are dropped). */
+	{
+		SDL_Event e;
+		int i;
+		for (i = 0; i < 60; i++) {
+			SDL_Delay(50);
+			while (SDL_PollEvent(&e)) { }
+		}
+	}
+}
+
+/* A save is written under a temporary name and renamed when it's complete,
+ * so an interrupted save leaves the previous one (as on the Wii). */
+static gzFile writing = NULL;
+static char writing_tmp[96], writing_final[96];
+
+gzFile nds_gzopen(const char *path, const char *mode)
+{
+	char buf[96];
+	gzFile f;
+
+	if (!save_path(path, buf, sizeof(buf))) {
+		if (strchr(mode, 'w')) show_notice("No SD card was found:", "the game was not saved.");
+		return NULL;
+	}
+	if (!strchr(mode, 'w')) return gzopen(buf, mode);
+	snprintf(writing_final, sizeof(writing_final), "%s", buf);
+	snprintf(writing_tmp, sizeof(writing_tmp), "%s.new", buf);
+	f = gzopen(writing_tmp, mode);
+	if (f == NULL) show_notice("The SD card can't be written:", "the game was not saved.");
+	writing = f;
+	return f;
+}
+
+int nds_gzclose(gzFile f)
+{
+	int r = gzclose(f);
+	if (f != NULL && f == writing) {
+		writing = NULL;
+		if (r == Z_OK) {
+			remove(writing_final);
+			if (rename(writing_tmp, writing_final) != 0) r = Z_ERRNO;
+		}
+		if (r != Z_OK) {
+			remove(writing_tmp);
+			show_notice("The SD card can't be written:", "the game was not saved.");
+		} else {
+			fprintf(stderr, "saved to %s\n", writing_final);
+		}
+	}
+	return r;
 }
 
 /* ------------------------------------------------------------------ */
@@ -133,6 +266,7 @@ int main(int argc, char **argv)
 	nds_test_mode = data_find(SCRIPT, NULL) != NULL;
 	atexit(report_exit);
 	nds_video_init();
+	find_save_dir();
 
 	game_thread_stack = memalign(8, GAME_STACK);
 	if (game_thread_stack == NULL) {
@@ -151,25 +285,56 @@ void SDL_Quit(void)
 }
 
 /* ------------------------------------------------------------------ */
-/* Sound: mixed but not played yet.  nds_video.c calls nds_mix_frame() for
- * each frame, which mixes a frame's worth, so its cost counts. */
+/* Sound: the shared mixer's output (16-bit stereo, 22050 Hz), streamed
+ * through maxmod, whose ARM7 side plays it.  maxmod calls fill_stream from
+ * a thread of its own, above the game's priority, whenever its buffer
+ * needs more; a mutex keeps it and the game apart. */
 
-void nds_mix_frame(void)
+static Mutex audio_mutex;
+static int audio_running = 0;
+
+static mm_word fill_stream(mm_word length, mm_addr dest, mm_stream_formats format)
 {
-	static Sint16 buf[NDS_MIX_RATE / 30 * 2 + 64];
-	port_mix(buf, NDS_MIX_RATE / 30);
+	static int started = 0;
+	(void)format;
+	if (!started) {
+		started = 1;
+		fprintf(stderr, "meritous: sound streaming (%lu samples at a time)\n", (unsigned long)length);
+	}
+	mutexLock(&audio_mutex);
+	port_mix(dest, length);
+	mutexUnlock(&audio_mutex);
+	return length;
 }
 
 int port_audio_start(int *rate, int *stereo16)
 {
+	mm_ds_system sys;
+	mm_stream stream;
+
+	memset(&sys, 0, sizeof(sys));             /* no soundbank: only the stream */
+	mmInit(&sys);
+	memset(&stream, 0, sizeof(stream));
+	stream.sampling_rate = NDS_MIX_RATE;
+	stream.buffer_length = 1600;              /* about 73 ms */
+	stream.callback = fill_stream;
+	stream.format = MM_STREAM_16BIT_STEREO;
+	stream.minus_thread_prio = -(MAIN_THREAD_PRIO - 1);
+	mmStreamOpen(&stream);
+	audio_running = 1;
 	*rate = NDS_MIX_RATE;
 	*stereo16 = 1;
 	return 1;
 }
-void port_audio_stop(void) { }
+
+void port_audio_stop(void)
+{
+	if (audio_running) mmStreamClose();
+	audio_running = 0;
+}
 void port_audio_pump(void) { }
-void port_audio_lock(void) { }
-void port_audio_unlock(void) { }
+void port_audio_lock(void) { if (audio_running) mutexLock(&audio_mutex); }
+void port_audio_unlock(void) { if (audio_running) mutexUnlock(&audio_mutex); }
 
 /* ------------------------------------------------------------------ */
 /* Input: the buttons act as keys, laid out as on the GameCube:

@@ -12,6 +12,6 @@ extern u64 nds_sleep_us;
 u64  nds_usec(void);
 void nds_video_init(void);
 void nds_stats_log(void);
-void nds_mix_frame(void);
+void nds_notice_frame(void);
 
 #endif
