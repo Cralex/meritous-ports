@@ -243,9 +243,14 @@ void DisplayAutomap()
 			rx = c_scroll_x / 32 - 27 + x;
 			ry = c_scroll_y / 32 - 27 + y;
 			if ((rx >= 0)&&(ry >= 0)&&(rx < 512)&&(ry < 512)) {
-				if (rooms[GetRoom(rx, ry)].visited) {
+				/* GetRoom() is -1 outside the rooms, as is nearest_checkpoint
+				 * when no checkpoint is in view: without the check, rooms[-1]
+				 * was read, and if it looked visited the empty background
+				 * was drawn and flashed as the selected checkpoint. */
+				int room = GetRoom(rx, ry);
+				if (room >= 0 && rooms[room].visited) {
 					tile = Get(rx, ry);
-					if (tele_select && (nearest_checkpoint == GetRoom(rx, ry)) && ((t / 3) % 2)) {
+					if (tele_select && (nearest_checkpoint == room) && ((t / 3) % 2)) {
 						xcol = 255;
 					}
 					col = automap_cols[TileData[tile].Type];
