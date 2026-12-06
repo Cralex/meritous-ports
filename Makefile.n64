@@ -43,11 +43,13 @@ CFLAGS_BASE = $(filter-out -Werror -ftrivial-auto-var-init=pattern,$(N64_CFLAGS)
 # with the new dungeon kept compressed (MERITOUS_COMPACT_BASELINE).
 # MERITOUS_CONTROLLER_WARNING: the game pauses while no controller is
 # plugged in.  MERITOUS_PORT_HWBLIT, PORT_HWBLIT: the RDP draws the map
-# (port_hw_begin in n64_video.c).
+# (port_hw_begin in n64_video.c).  MERITOUS_PAUSE_MUSIC: the music pauses
+# while the game saves and while it builds or loads a dungeon, which leaves
+# the CPU the time mixing it takes.
 CFLAGS_GAME = $(CFLAGS_BASE) -w -I$(C)/shim -I$(TP)/zlib -include $(N64)/shim/n64_compat.h \
               -DMERITOUS_PORT_KEYNAMES -DMERITOUS_DREAMCAST_BUTTONS -DMERITOUS_SAVE_WARNING \
               -DMERITOUS_CONTROLLER_WARNING -DMERITOUS_PORT_HWBLIT \
-              -DMERITOUS_COMPACT_SAVE -DMERITOUS_COMPACT_BASELINE
+              -DMERITOUS_COMPACT_SAVE -DMERITOUS_COMPACT_BASELINE -DMERITOUS_PAUSE_MUSIC
 CFLAGS_COMMON = $(CFLAGS_BASE) -Wno-unused-function -I$(C)/shim -I$(TP)/stb -I$(TP)/zlib \
               -I$(TP)/libxmp-lite/include/libxmp-lite -DLIBXMP_STATIC -include $(N64)/shim/n64_compat.h \
               -DPORT_HWBLIT

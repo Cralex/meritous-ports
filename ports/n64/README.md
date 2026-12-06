@@ -57,15 +57,15 @@ The saves are in the compact format made for the Dreamcast's VMU (`MERITOUS_COMP
 
 The other ports keep the new dungeon's serialized form (the baseline, 2.1 MB) in RAM to compare saves against. The N64 hasn't room for it, so it keeps it compressed (`MERITOUS_COMPACT_BASELINE`): in 16 KB pieces compressed separately with zlib, about 360 KB in all, which a save or a load decompresses as it goes. Only every 128th byte of it is indexed for matching (a 64 KB index instead of 512 KB). The saves are the same as the other ports'.
 
-This costs time on the N64's CPU:
+This costs time on the N64's CPU. The music pauses while the game saves and while it builds or loads a dungeon (`MERITOUS_PAUSE_MUSIC`), since mixing it takes about a quarter of the CPU; that made each about 15% faster. In ares:
 
 | | Time |
 |---|---|
-| Keeping a new dungeon, after generating it | about 5 s (the loading bar's last quarter) |
-| Saving | about 4 s |
-| Continuing: generating the dungeon again and keeping it | about 11 s |
+| Keeping a new dungeon, after generating it | about 4 s (the loading bar's last quarter) |
+| Saving | about 3.4 s |
+| Continuing: generating the dungeon again and keeping it | about 10 s |
 | Continuing: checking the save | about 1 s |
-| Continuing: loading it | about 7 s |
+| Continuing: loading it | about 5.5 s |
 
 ## How the port works
 

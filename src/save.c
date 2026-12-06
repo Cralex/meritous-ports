@@ -25,6 +25,9 @@
 #include <SDL.h>
 #include <SDL_image.h>
 #include <zlib.h>
+#ifdef MERITOUS_PAUSE_MUSIC
+#include <SDL_mixer.h>
+#endif
 
 #include "levelblit.h"
 #include "mapgen.h"
@@ -235,8 +238,15 @@ void CloseFile()
 
 void DoSaveGame()
 {
+#ifdef MERITOUS_PAUSE_MUSIC
+	/* Mixing the music would take a quarter of a slow CPU's time. */
+	Mix_PauseMusic();
+#endif
 	SavingScreen(0, 0.0);
 	SaveGame("SaveFile.sav");
+#ifdef MERITOUS_PAUSE_MUSIC
+	Mix_ResumeMusic();
+#endif
 }
 
 int IsSaveFile()

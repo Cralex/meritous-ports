@@ -160,6 +160,7 @@ static xmp_context xmp = NULL;
 static Mix_Music *current_music = NULL;
 static unsigned char *module_data = NULL;   /* the current module's file */
 static int music_active = 0;
+static int music_paused = 0;         /* Mix_PauseMusic: kept, not mixed */
 static int music_loops = 0;          /* xmp loop argument: 0 = forever */
 static int music_volume = MIX_MAX_VOLUME;
 
@@ -172,7 +173,7 @@ static void render(void *out, int n)
 	static int acc[RENDER_MAX * 2];
 	int i, c;
 
-	if (music_active) {
+	if (music_active && !music_paused) {
 		if (xmp_play_buffer(xmp, music, n * 4, music_loops) < 0) {
 			music_active = 0;
 			memset(music, 0, n * 4);
@@ -381,10 +382,28 @@ Mix_Music *Mix_LoadMUS(const char *file)
 	return m;
 }
 
+/* A paused track keeps its place and isn't mixed, which saves the time
+ * mixing it takes (MERITOUS_PAUSE_MUSIC).  Halting or playing music ends a
+ * pause. */
+void Mix_PauseMusic(void)
+{
+	port_audio_lock();
+	music_paused = 1;
+	port_audio_unlock();
+}
+
+void Mix_ResumeMusic(void)
+{
+	port_audio_lock();
+	music_paused = 0;
+	port_audio_unlock();
+}
+
 int Mix_HaltMusic(void)
 {
 	port_audio_lock();
 	music_active = 0;
+	music_paused = 0;
 	if (current_music && xmp) {
 		xmp_end_player(xmp);
 		xmp_release_module(xmp);

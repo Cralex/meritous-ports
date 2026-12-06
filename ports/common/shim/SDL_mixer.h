@@ -30,6 +30,8 @@ Mix_Music *Mix_LoadMUS(const char *file);
 void Mix_FreeMusic(Mix_Music *music);
 int  Mix_PlayMusic(Mix_Music *music, int loops);
 int  Mix_HaltMusic(void);
+void Mix_PauseMusic(void);
+void Mix_ResumeMusic(void);
 int  Mix_VolumeMusic(int volume);
 
 #endif

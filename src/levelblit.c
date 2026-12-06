@@ -27,6 +27,9 @@
 #include <SDL.h>
 #include <SDL_image.h>
 #include <assert.h>
+#ifdef MERITOUS_PAUSE_MUSIC
+#include <SDL_mixer.h>
+#endif
 
 #include "mapgen.h"
 #include "demon.h"
@@ -931,6 +934,12 @@ int DungeonPlay(char *fname)
 	char buf[50];
 
 	expired_ms = 0;
+#ifdef MERITOUS_PAUSE_MUSIC
+	/* The title's music pauses while the dungeon is built or loaded, which
+	 * on a slow CPU leaves it the time mixing would take (see DoSaveGame).
+	 * The title screen starts its music again if the load fails. */
+	Mix_PauseMusic();
+#endif
 	LoadingScreen(0, 0.0);
 	if (fname[0] != 0 && LoadGame(fname) != 0) {
 		LoadFailedScreen();
@@ -961,6 +970,9 @@ int DungeonPlay(char *fname)
 	InitAutomap();
 
 	if (game_load) CloseFile();
+#ifdef MERITOUS_PAUSE_MUSIC
+	Mix_ResumeMusic();
+#endif
 
 	max_dist = 0;
 	for (i = 0; i < 3000; i++) {
