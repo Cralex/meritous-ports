@@ -32,6 +32,15 @@
 void port_help_frame(int cursor_row);
 #endif
 
+/* The edge of the rectangle x, y, w, h, t pixels thick. */
+static void DrawBorder(int x, int y, int w, int h, int t, Uint8 col)
+{
+	DrawRect(x, y, w, t, col);
+	DrawRect(x, y + h - t, w, t, col);
+	DrawRect(x, y + t, t, h - 2 * t, col);
+	DrawRect(x + w - t, y + t, t, h - 2 * t, col);
+}
+
 struct help_line {
 	char *t;
 };
@@ -115,12 +124,15 @@ void DisplayHelp()
 	int follow_link = 0;
 	char linkfollow[20] = "";
 	
-	DrawRect(23, 23, 594, 434, 0);
-	DrawRect(24, 24, 592, 432, 200);
-	DrawRect(25, 25, 590, 430, 255);
-	DrawRect(26, 26, 588, 428, 200);
-	DrawRect(27, 27, 586, 426, 100);
-	DrawRect(30, 30, 580, 420, 20);
+	/* The box: nested rectangles, each inside the last.  Only the part of
+	 * each that shows is drawn (on slow machines, filling all of them took
+	 * longer than the rest of the frame). */
+	DrawBorder(23, 23, 594, 434, 1, 0);
+	DrawBorder(24, 24, 592, 432, 1, 200);
+	DrawBorder(25, 25, 590, 430, 1, 255);
+	DrawBorder(26, 26, 588, 428, 1, 200);
+	DrawBorder(27, 27, 586, 426, 3, 100);
+	DrawBorder(30, 30, 580, 420, 5, 20);
 	DrawRect(35, 35, 570, 410, 60);
 	
 	// 70x40 display
@@ -241,6 +253,7 @@ int MoveCursor()
 void ShowHelp()
 {
 	int in_help = 1;
+	Uint32 next, now;
 	if (hlp == NULL) {
 		InitHelp();
 	}
@@ -249,11 +262,19 @@ void ShowHelp()
 	my_cursor = 0;
 	my_link = 0;
 	
+	next = SDL_GetTicks();
 	while (in_help)
 	{
 		DisplayHelp();
 		in_help = MoveCursor();
-		SDL_Delay(30);
+		/* A pass every 30 ms, however long the drawing takes, so that
+		 * the cursor moves at the same speed everywhere.  (It waited 30 ms
+		 * after the drawing, which on slow machines took several times
+		 * that.) */
+		next += 30;
+		now = SDL_GetTicks();
+		if ((Sint32)(next - now) > 0) SDL_Delay(next - now);
+		else next = now;
 	}
 }
 
