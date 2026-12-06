@@ -10,6 +10,7 @@ This directory holds ports of Meritous to systems that have no SDL 1.2:
 | Nintendo GameCube (devkitPPC, libogc) | [`gamecube/`](gamecube/README.md) | `ports/gamecube/build.sh` | `build-gc/meritous.dol` |
 | Nintendo Wii (devkitPPC, libogc) | [`wii/`](wii/README.md) | `ports/wii/build.sh` | `build-wii/meritous-wii.zip` |
 | Sony PlayStation 2 (ps2sdk, gsKit), experimental | [`ps2/`](ps2/README.md) | `ports/ps2/build.sh` | `build-ps2/meritous.elf` |
+| Nintendo 64 with the Expansion Pak (libdragon), prototype without saving | [`n64/`](n64/README.md) | `ports/n64/build.sh` | `build-n64/meritous.z64` |
 
 The game code in `src/` is shared with the original SDL version. It still calls SDL 1.2, SDL_image, SDL_mixer and zlib; each port supplies those calls. The changes to it are:
 
@@ -17,6 +18,9 @@ The game code in `src/` is shared with the original SDL version. It still calls 
 - Compact saved games (`savedelta.c`), compiled in only with `MERITOUS_COMPACT_SAVE`, as on the Dreamcast and GameCube. Other builds save as before. See [the Dreamcast README](dreamcast/README.md#saving).
 - Prompts that name keys come from `keynames.h`, so a build can name gamepad buttons instead (`MERITOUS_DREAMCAST_BUTTONS`), or ask the port for the buttons of the controller in use (`MERITOUS_PORT_KEYNAMES`, on the Wii and PS2). The prompts pass the names as `%s` arguments. Other builds show the original text.
 - On the consoles, the title screen says when the game can't be saved, and offers Continue as soon as a card with a save goes in (`MERITOUS_SAVE_WARNING`, `port_save_warning`); and the game pauses while no controller is connected (`MERITOUS_CONTROLLER_WARNING`, `port_controller_warning`). Other builds are unchanged.
+- Less memory, for the N64: the title screen's ripple table (1.2 MB) moved from the stack to the heap, made only while the title is up; monster records shrank from 108 bytes to 68, allocated in blocks (about 600 KB less in play); and a monster's `move_dir` is set when it's created (it was left unset until its first wander).
+- Loading and saving screens redraw the bar at most every 100 ms, as in the GCW Zero port ([zear/meritous](https://github.com/zear/meritous)); they redrew for every hundred rooms or monsters, which on slow machines took longer than the work.
+- A port can draw the map with its graphics chip (`MERITOUS_PORT_HWBLIT`; `port_hw_begin` and `port_hw_end` around `DrawLevel`'s work), as the N64 does.
 - Fixes for problems that matter on a 16 MB machine, or when a dungeon is generated again from its seed. Each new game leaked the room connections of failed generation attempts (about 250 KB), reloaded the monster sprites, and dropped the previous game's enemy-location lists. The room-distance cache was never cleared, so it kept growing, and later games in a session used distances from earlier dungeons. The "place of power" search started from the previous dungeon's room.
 - The checkpoint map (when teleporting) read `rooms[-1]` for every square outside a room, and when no checkpoint was in view it treated those squares as the selected checkpoint, so on some builds the empty background flashed. It now skips squares outside rooms. The screen drawing also read `rooms[-1]` there (`GetVisited`), with no visible effect; it no longer does.
 - A saved game that can't be loaded (missing, damaged, or from an incompatible version) no longer quits the game. The whole save is checked before anything is built from it (a normal save is read into memory once, so zlib checks its length and CRC; a compact save is decoded once to check its own), and if it fails, the game says so and returns to the title screen, where a new game can be started.
@@ -43,6 +47,9 @@ ports/
 ├── ps2/
 │   ├── shim/          PS2 backend: gsKit, audsrv, DualShock, memory card
 │   └── test/          PCSX2 test runner
+├── n64/
+│   ├── shim/          N64 backend: RDP, audio buffers, controllers
+│   └── test/          ares test runner
 └── macos/
     ├── shim/          classic Mac OS backend: screen memory, Sound Manager, keyboard
     └── test/          QEMU test runner and its helpers
@@ -62,7 +69,7 @@ ports/
 | `test.c` | Scripted input and checks for unattended testing |
 | `port.h` | The interface between the common code and a backend |
 
-A backend provides the screen (`SDL_SetVideoMode`, `SDL_UpdateRect`, `SDL_SetPalette`), sound output (`port_audio_start` and friends, which feed the common mixer), input (`port_input_poll`), timing (`SDL_GetTicks`, `SDL_Delay`), start-up and shutdown, and a few test hooks. `port.h` describes each one. A new port mostly means writing these, plus a makefile modelled on `Makefile.dos`, `Makefile.dreamcast`, `Makefile.macos` or `Makefile.gamecube`.
+A backend provides the screen (`SDL_SetVideoMode`, `SDL_UpdateRect`, `SDL_SetPalette`), sound output (`port_audio_start` and friends, which feed the common mixer), input (`port_input_poll`), timing (`SDL_GetTicks`, `SDL_Delay`), start-up and shutdown, and a few test hooks. `port.h` describes each one. A new port mostly means writing these, plus a makefile modelled on `Makefile.dos`, `Makefile.dreamcast`, `Makefile.macos`, `Makefile.gamecube` or `Makefile.n64`.
 
 Third-party code, all unmodified:
 
@@ -72,7 +79,7 @@ Third-party code, all unmodified:
 
 ## Scripted testing
 
-Every port can run a script of timed commands, so it can be checked in an emulator without anyone at the controls. How the script is found differs: the `MERITOUS_SCRIPT` variable on DOS, a `TEST.TXT` on the disc on the Dreamcast, a `TEST.TXT` in the game's folder on the Mac, a `TEST.TXT` built into a test build on the GameCube, Wii and PS2. Each line is `<ms> <command> [<key>]`, timed from start-up:
+Every port can run a script of timed commands, so it can be checked in an emulator without anyone at the controls. How the script is found differs: the `MERITOUS_SCRIPT` variable on DOS, a `TEST.TXT` on the disc on the Dreamcast, a `TEST.TXT` in the game's folder on the Mac, a `TEST.TXT` built into a test build on the GameCube, Wii, PS2 and N64. Each line is `<ms> <command> [<key>]`, timed from start-up:
 
 | Line | Action |
 |---|---|

@@ -1,0 +1,155 @@
+#
+#   Makefile.n64 - build Meritous for the Nintendo 64 (with the Expansion
+#   Pak) with libdragon.  A prototype: no saving yet.
+#
+#   make -f Makefile.n64          builds build-n64/meritous.z64
+#   make -f Makefile.n64 test-z64 TEST_SCRIPT=path/to/TEST.TXT
+#                                 builds build-n64/meritous-test.z64,
+#                                 which runs the script
+#   make -f Makefile.n64 clean
+#
+#   Run it with libdragon installed (N64_INST set), or use
+#   ports/n64/build.sh, which runs it in a Docker image made from
+#   ports/n64/Dockerfile.
+#
+ifeq ($(N64_INST),)
+$(error N64_INST is not set: install libdragon, or use ports/n64/build.sh)
+endif
+
+include $(N64_INST)/include/n64.mk
+
+CC = $(N64_CC)
+AR = $(N64_AR)
+
+B   = build-n64
+C   = ports/common
+N64 = ports/n64
+TP  = $(C)/third_party
+
+# libdragon's flags, without -Werror (the game's code has warnings) and
+# without filling every local variable on each call (the game has local
+# arrays of up to 80 KB).  -fsigned-char: the game was written for x86;
+# MIPS chars are signed already, but this makes it explicit.
+CFLAGS_BASE = $(filter-out -Werror -ftrivial-auto-var-init=pattern,$(N64_CFLAGS)) \
+              -ftrivial-auto-var-init=uninitialized -fno-strict-aliasing -fsigned-char
+# MERITOUS_PORT_KEYNAMES: prompts name the N64 controller's buttons
+# (port_key_text in n64_sys.c).  MERITOUS_DREAMCAST_BUTTONS: Start on the
+# title screen selects the option, as on the other consoles.
+# MERITOUS_SAVE_WARNING: the title screen says there's no saving.
+# MERITOUS_CONTROLLER_WARNING: the game pauses while no controller is
+# plugged in.  MERITOUS_PORT_HWBLIT, PORT_HWBLIT: the RDP draws the map
+# (port_hw_begin in n64_video.c).
+CFLAGS_GAME = $(CFLAGS_BASE) -w -I$(C)/shim -I$(TP)/zlib -include $(N64)/shim/n64_compat.h \
+              -DMERITOUS_PORT_KEYNAMES -DMERITOUS_DREAMCAST_BUTTONS -DMERITOUS_SAVE_WARNING \
+              -DMERITOUS_CONTROLLER_WARNING -DMERITOUS_PORT_HWBLIT
+CFLAGS_COMMON = $(CFLAGS_BASE) -Wno-unused-function -I$(C)/shim -I$(TP)/stb -I$(TP)/zlib \
+              -I$(TP)/libxmp-lite/include/libxmp-lite -DLIBXMP_STATIC -include $(N64)/shim/n64_compat.h \
+              -DPORT_HWBLIT
+CFLAGS_SHIM = $(CFLAGS_BASE) -I$(C)/shim -I$(N64)/shim -I$(TP)/stb -I$(TP)/zlib -Isrc \
+              -DMERITOUS_PORT_KEYNAMES -DPORT_HWBLIT
+CFLAGS_XMP  = $(CFLAGS_BASE) -w -DLIBXMP_CORE_PLAYER -DLIBXMP_CORE_DISABLE_IT \
+              -DLIBXMP_STATIC -I$(TP)/libxmp-lite/include/libxmp-lite -I$(TP)/libxmp-lite/src
+CFLAGS_ZLIB = $(CFLAGS_BASE) -w -DHAVE_UNISTD_H
+
+GAME_SRC   = levelblit mapgen demon gamemap tiles save help audio boss ending gamepad
+COMMON_SRC = events surface mixer image test
+SHIM_SRC   = n64_sys n64_video n64_audio
+XMP_SRC    = virtual format period player read_event misc dataio lfo scan control \
+             filter effects flow mixer mix_all load_helpers load filetype hio smix \
+             memio rng loaders/common loaders/sample loaders/xm_load \
+             loaders/mod_load loaders/s3m_load
+ZLIB_SRC   = adler32 compress crc32 deflate inflate inffast inftrees trees zutil \
+             gzlib gzread gzwrite gzclose
+
+GAME_OBJ   = $(addprefix $(B)/game/,$(addsuffix .o,$(GAME_SRC)))
+COMMON_OBJ = $(addprefix $(B)/common/,$(addsuffix .o,$(COMMON_SRC)))
+SHIM_OBJ   = $(addprefix $(B)/shim/,$(addsuffix .o,$(SHIM_SRC)))
+XMP_OBJ    = $(addprefix $(B)/xmp/,$(addsuffix .o,$(XMP_SRC)))
+ZLIB_OBJ   = $(addprefix $(B)/zlib/,$(addsuffix .o,$(ZLIB_SRC)))
+CODE_OBJ   = $(GAME_OBJ) $(COMMON_OBJ) $(SHIM_OBJ) $(B)/libxmp.a $(B)/libz.a
+SHIM_HDR   = $(wildcard $(C)/shim/*.h) $(wildcard $(N64)/shim/*.h)
+
+# The game's data stays on the cartridge, in a DragonFS image: dat/, with
+# the help file that names the N64 controller's buttons.
+DATA_FILES = $(filter-out dat/d/helpfile.txt,$(shell find dat -type f | sort))
+
+.PHONY: all test-z64 clean
+all: $(B)/meritous.z64
+
+# The game's main() becomes meritous_main(), called by n64_sys.c.
+$(B)/game/levelblit.o: src/levelblit.c $(N64)/shim/n64_compat.h src/keynames.h src/save.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_GAME) -Dmain=meritous_main -c -o $@ $<
+
+$(B)/game/%.o: src/%.c $(N64)/shim/n64_compat.h src/keynames.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_GAME) -c -o $@ $<
+
+$(B)/common/%.o: $(C)/shim/%.c $(SHIM_HDR)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_COMMON) -c -o $@ $<
+
+$(B)/shim/%.o: $(N64)/shim/%.c $(SHIM_HDR) src/keynames.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_SHIM) -c -o $@ $<
+
+$(B)/xmp/%.o: $(TP)/libxmp-lite/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_XMP) -c -o $@ $<
+
+$(B)/zlib/%.o: $(TP)/zlib/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_ZLIB) -c -o $@ $<
+
+$(B)/libxmp.a: $(XMP_OBJ)
+	rm -f $@; $(AR) rcs $@ $^
+
+$(B)/libz.a: $(ZLIB_OBJ)
+	rm -f $@; $(AR) rcs $@ $^
+
+# Linked as n64.mk links (with g++, for libdragon's constructors).
+define LINK
+	$(N64_CXX) -o $(1) $(CODE_OBJ:%.a=) $(B)/libxmp.a $(B)/libz.a -lc -mabi=o64 \
+		$(patsubst %,-Wl$(COMMA)%,$(N64_LDFLAGS)) -Wl,-Map=$(1:.elf=.map)
+	$(N64_SIZE) -G $(1)
+endef
+
+# A ROM: the program (compressed), its symbols (for crash reports) and the
+# data, as n64.mk's %.z64 rule makes them.
+define ROM
+	$(N64_SYM) $(1) $(1).sym
+	cp $(1) $(1).stripped
+	$(N64_STRIP) -s $(1).stripped
+	$(N64_ELFCOMPRESS) -o $(dir $(1)) -c 1 $(1).stripped
+	rm -f $(3)
+	$(N64_TOOL) --title "Meritous" --toc --output $(3) --align 256 $(1).stripped --align 8 $(1).sym --align 16 $(2)
+endef
+
+# The DragonFS image's files, gathered in a folder.
+define FS
+	rm -rf $(1); mkdir -p $(1)
+	cp -R dat $(1)/
+	cp $(N64)/helpfile.txt $(1)/dat/d/helpfile.txt
+endef
+
+$(B)/data.dfs: $(DATA_FILES) $(N64)/helpfile.txt
+	$(call FS,$(B)/fs)
+	$(N64_MKDFS) $@ $(B)/fs >/dev/null
+
+$(B)/meritous.elf: $(CODE_OBJ)
+	$(call LINK,$@)
+
+$(B)/meritous.z64: $(B)/meritous.elf $(B)/data.dfs
+	$(call ROM,$<,$(B)/data.dfs,$@)
+
+# A build that also runs a test script, put in the file system as TEST.TXT
+# (see ports/README.md, scripted testing).
+test-z64: $(B)/meritous.elf
+	$(call FS,$(B)/test-fs)
+	cp $(TEST_SCRIPT) $(B)/test-fs/TEST.TXT
+	$(N64_MKDFS) $(B)/test-data.dfs $(B)/test-fs >/dev/null
+	cp $(B)/meritous.elf $(B)/meritous-test.elf
+	$(call ROM,$(B)/meritous-test.elf,$(B)/test-data.dfs,$(B)/meritous-test.z64)
+
+clean:
+	rm -rf $(B)

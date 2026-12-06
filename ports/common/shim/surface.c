@@ -130,6 +130,12 @@ int SDL_BlitSurface(SDL_Surface *src, SDL_Rect *srcrect, SDL_Surface *dst, SDL_R
 		dstrect->w = w;  dstrect->h = h;
 	}
 
+#ifdef PORT_HWBLIT
+	if (port_hw_active && dst == port_screen && src != dst && !(src->flags & SDL_SRCCOLORKEY)) {
+		port_hw_blit(src, sx, sy, w, h, dx, dy);
+		return 0;
+	}
+#endif
 	if (src->flags & SDL_SRCCOLORKEY) {
 		Uint8 key = src->format->colorkey;
 		for (y = 0; y < h; y++) {
@@ -183,6 +189,12 @@ int SDL_FillRect(SDL_Surface *dst, SDL_Rect *dstrect, Uint32 color)
 		dstrect->x = x0; dstrect->y = y0;
 		dstrect->w = x1 - x0; dstrect->h = y1 - y0;
 	}
+#ifdef PORT_HWBLIT
+	if (port_hw_active && dst == port_screen) {
+		port_hw_fill(x0, y0, x1 - x0, y1 - y0, color & 0xFF);
+		return 0;
+	}
+#endif
 	for (y = y0; y < y1; y++) {
 		memset((Uint8 *)dst->pixels + y * dst->pitch + x0, color & 0xFF, x1 - x0);
 	}

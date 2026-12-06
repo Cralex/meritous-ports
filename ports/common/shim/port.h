@@ -51,6 +51,23 @@ void port_audio_unlock(void);
 /* Input: called from SDL_PollEvent; pushes key events with port_push_key. */
 void port_input_poll(void);
 
+/* Drawing by a graphics chip (PORT_HWBLIT, defined by a backend that has
+ * one).  Between port_hw_begin() and port_hw_end(), which the game calls
+ * around drawing the map (DrawLevel, MERITOUS_PORT_HWBLIT), fills of the
+ * screen and blits to it without a colour key go to the backend, which may
+ * only queue them: nothing may touch the screen's pixels until
+ * port_hw_end() has returned.  The rectangles are already clipped.
+ * port_hw_begin() is told the map's horizontal scroll (its tiles lie on a
+ * 32-pixel grid moved by it), and may move the screen's pixels within
+ * their buffer (screen->pixels) for the frame. */
+#ifdef PORT_HWBLIT
+extern int port_hw_active;
+void port_hw_begin(int scroll_x);
+void port_hw_end(void);
+void port_hw_fill(int x, int y, int w, int h, Uint8 color);
+void port_hw_blit(SDL_Surface *src, int sx, int sy, int w, int h, int dx, int dy);
+#endif
+
 /* Test hooks (used by test.c). */
 const char *port_test_script(void);         /* script file name, or NULL */
 int  port_save_displayed(const char *file); /* screen with the palette on display */

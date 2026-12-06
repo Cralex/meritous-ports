@@ -6,6 +6,7 @@ build-gc/
 build-wii/
 build-ps2/
 build-nds/
+build-n64/
 
 # The game's music can't be redistributed (see dat/m/README.md).
 dat/m/*

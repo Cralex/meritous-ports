@@ -1698,6 +1698,14 @@ void HandleEvents()
 
 }
 
+#ifdef MERITOUS_PORT_HWBLIT
+/* A port with a graphics chip draws the map with it: the fill and the
+ * tiles' blits between these go to the chip (see ports/common/shim/port.h),
+ * which is told the map's scroll. */
+void port_hw_begin(int scroll_x);
+void port_hw_end(void);
+#endif
+
 void DrawLevel(int off_x, int off_y, int hide_not_visited, int fog_of_war)
 {
 	static SDL_Surface *tiles = NULL;
@@ -1707,6 +1715,9 @@ void DrawLevel(int off_x, int off_y, int hide_not_visited, int fog_of_war)
 	int x, y, i;
 	int resolve_x, resolve_y;
 
+#ifdef MERITOUS_PORT_HWBLIT
+	port_hw_begin(off_x);
+#endif
 	DrawRect(0, 0, 640, 480, 255);
 
 	if (tiles == NULL) {
@@ -1744,6 +1755,9 @@ void DrawLevel(int off_x, int off_y, int hide_not_visited, int fog_of_war)
 			}
 		}
 	}
+#ifdef MERITOUS_PORT_HWBLIT
+	port_hw_end();
+#endif
 }
 
 void DrawPlayer(int x, int y, int pl_dir, int pl_frm)
