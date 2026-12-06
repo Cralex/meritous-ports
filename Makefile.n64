@@ -125,6 +125,7 @@ endef
 # A ROM: the program (compressed), its symbols (for crash reports) and the
 # data, as n64.mk's %.z64 rule makes them.  Its header asks for the save
 # memory, $(4): sram1m (128 KB of SRAM) or flashram (n64_save.c reads it).
+# It's marked region-free: libdragon adapts to NTSC and PAL as it starts.
 define ROM
 	$(N64_SYM) $(1) $(1).sym
 	cp $(1) $(1).stripped
@@ -132,7 +133,7 @@ define ROM
 	$(N64_ELFCOMPRESS) -o $(dir $(1)) -c 1 $(1).stripped
 	rm -f $(3)
 	$(N64_TOOL) --title "Meritous" --toc --output $(3) --align 256 $(1).stripped --align 8 $(1).sym --align 16 $(2)
-	$(N64_ED64ROMCONFIG) --savetype $(4) $(3)
+	$(N64_ED64ROMCONFIG) --regionfree --savetype $(4) $(3)
 endef
 
 # The DragonFS image's files, gathered in a folder.
@@ -155,7 +156,7 @@ $(B)/meritous.z64: $(B)/meritous.elf $(B)/data.dfs
 # The same program and data, with a header that asks for FlashRAM.
 $(B)/meritous-flash.z64: $(B)/meritous.z64
 	cp $< $@
-	$(N64_ED64ROMCONFIG) --savetype flashram $@
+	$(N64_ED64ROMCONFIG) --regionfree --savetype flashram $@
 
 # A build that also runs a test script, put in the file system as TEST.TXT
 # (see ports/README.md, scripted testing).

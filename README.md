@@ -9,6 +9,9 @@
 | Classic Mac OS (PowerPC, Mac OS 7.6 to 9.2) | [`ports/macos`](ports/macos/README.md) | QEMU, Infinite Mac | an HFS disk image |
 | Nintendo GameCube | [`ports/gamecube`](ports/gamecube/README.md) | Dolphin | a `.dol` |
 | Nintendo Wii (Homebrew Channel) | [`ports/wii`](ports/wii/README.md) | Dolphin | an `apps/meritous` folder |
+| Sony PlayStation 2 | [`ports/ps2`](ports/ps2/README.md) | PCSX2 | a `.elf` |
+| Nintendo 64 with the Expansion Pak (experimental) | [`ports/n64`](ports/n64/README.md) | ares | two `.z64` ROMs, saving in SRAM or FlashRAM |
+| Nintendo DSi and 3DS, in DSi mode (work in progress) | [`ports/nds`](ports/nds/README.md) | melonDS | a `.nds` |
 
 None has been tried on real hardware yet.
 
@@ -16,7 +19,7 @@ The game code in `src/` is shared with the original SDL version, which the top-l
 
 ## Music
 
-The game's music isn't included: it's 13 tracker modules by various composers whose licences don't allow redistribution. Without them, the game plays with its sound effects only. To build with music, put the original files in `dat/m`; [`dat/m/README.md`](dat/m/README.md) lists their names, composers and checksums. Builds made that way include the music, so don't share them.
+The game's music isn't included: it's 13 tracker modules by various composers whose licences don't allow redistribution. Without them, the game plays with its sound effects only. To build with music, put the original files in `dat/m`; [`dat/m/README.md`](dat/m/README.md) lists their names, composers and checksums. Builds made that way include the music, so don't share them. The DSi build is the exception: it leaves the music out and plays the files from the SD card, unless it's built with `MUSIC=rom`.
 
 ## Building
 
@@ -27,9 +30,12 @@ The game's music isn't included: it's 13 tracker modules by various composers wh
 | Classic Mac OS | Docker | `ports/macos/build.sh` |
 | GameCube | Docker | `ports/gamecube/build.sh` |
 | Wii | Docker | `ports/wii/build.sh` |
+| PlayStation 2 | Docker | `ports/ps2/build.sh` |
+| Nintendo 64 | Docker | `ports/n64/build.sh` |
+| DSi | Docker | `ports/nds/build.sh` |
 | The original SDL 1.2 version | SDL 1.2, SDL_image, SDL_mixer, zlib | `make` |
 
-The Docker builds use [kazade/dreamcast-sdk](https://hub.docker.com/r/kazade/dreamcast-sdk), [Retro68](https://github.com/autc04/Retro68) and [devkitpro/devkitppc](https://hub.docker.com/r/devkitpro/devkitppc). Each port's README covers running and testing it.
+The Docker builds use [kazade/dreamcast-sdk](https://hub.docker.com/r/kazade/dreamcast-sdk), [Retro68](https://github.com/autc04/Retro68), [devkitpro/devkitppc](https://hub.docker.com/r/devkitpro/devkitppc), [ps2dev/ps2dev](https://hub.docker.com/r/ps2dev/ps2dev), libdragon's [toolchain image](https://github.com/anacierdem/libdragon-docker) and [devkitpro/devkitarm](https://hub.docker.com/r/devkitpro/devkitarm). Each port's README covers running and testing it.
 
 ## Sources
 

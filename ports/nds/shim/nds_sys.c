@@ -318,6 +318,16 @@ int main(int argc, char **argv)
 	        (REG_SCFG_CLK & 1) ? "CPU at 133 MHz" : "CPU at 67 MHz");
 
 	(void)argc; (void)argv;
+	/* A DS, or a DSi or 3DS running the game in DS mode (as some flashcarts
+	 * do), has 4 MB of memory and a 67 MHz CPU: the game needs DSi mode. */
+	if (!isDSiMode()) {
+		fprintf(stderr, "meritous: DS mode: the game needs DSi mode\n");
+		consoleDemoInit();             /* stdout and stderr go to the screen */
+		printf("\n\n  Meritous needs a DSi or 3DS,\n  started in DSi mode.\n\n"
+		       "  On a DS, or started in DS mode,\n  there isn't enough memory.\n\n"
+		       "  Start it from the DSi's menu,\n  TWiLight Menu++ or Unlaunch.\n");
+		for (;;) swiWaitForVBlank();
+	}
 	nds_test_mode = data_find(SCRIPT, NULL) != NULL;
 	atexit(report_exit);
 	nds_video_init();

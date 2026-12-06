@@ -20,7 +20,7 @@ The image is libdragon's toolchain image ([`ghcr.io/anacierdem/libdragon`](https
 - **ares:** `ports/n64/test/run.sh` opens the ROM in [ares](https://ares-emu.net) with the Expansion Pak, without changing your ares settings. Or choose Load > Nintendo 64 in ares, with the Expansion Pak turned on in its settings.
 - **An N64:** with the Expansion Pak in, run `meritous.z64` or `meritous-flash.z64` from a flash cartridge, such as the SummerCart64 or an EverDrive 64. The ROM's header asks for its save memory (see [Saving](#saving)). Use `meritous-flash.z64` on a cartridge or emulator that provides only the save types of retail games.
 
-Without the Expansion Pak, the game says it needs one and stops.
+Without the Expansion Pak, the game says it needs one and stops. The ROMs' headers mark them region-free, so emulators and flash cartridges run them on an NTSC or a PAL console; libdragon finds out which as it starts.
 
 ## Controls
 

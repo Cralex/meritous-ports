@@ -98,8 +98,10 @@ MUSIC_OBJ =
 else
 $(error MUSIC is sd or rom)
 endif
-NDSTOOL_ARGS = -7 $(CALICO)/bin/ds7_maine.elf -b $(CALICO)/share/nds-icon.bmp \
-               "Meritous;DSi prototype;GPL v3 or later"
+# The DSi menu shows the game's icon (made from dat/i/icon.png by
+# ports/nds/mkicon.py) and three lines of title.
+NDSTOOL_ARGS = -7 $(CALICO)/bin/ds7_maine.elf -b $(B)/icon.bmp \
+               "Meritous;by Lancer-X/ASCEAI;DSi port, GPL v3 or later"
 
 .PHONY: all test-nds clean FORCE
 all: $(B)/meritous.nds
@@ -133,12 +135,16 @@ $(B)/meritous.elf: $(CODE_OBJ) $(B)/pak/data_pak.o $(MUSIC_OBJ) $(B)/music-mode
 	$(CC) $(LDFLAGS) -o $@ $(GAME_OBJ) $(COMMON_OBJ) $(SHIM_OBJ) $(B)/pak/data_pak.o $(MUSIC_OBJ) \
 		$(B)/libxmp.a $(B)/libz.a $(LIBS)
 
-$(B)/meritous.nds: $(B)/meritous.elf
+$(B)/icon.bmp: dat/i/icon.png $(NDS)/mkicon.py
+	@mkdir -p $(B)
+	python3 $(NDS)/mkicon.py $< $@
+
+$(B)/meritous.nds: $(B)/meritous.elf $(B)/icon.bmp
 	$(NDSTOOL) -c $@ -9 $< $(NDSTOOL_ARGS)
 
 # A test ROM: the same program, with the script packed in as TEST.TXT
 # (see ports/README.md, scripted testing).
-test-nds: $(CODE_OBJ) $(MUSIC_OBJ)
+test-nds: $(CODE_OBJ) $(MUSIC_OBJ) $(B)/icon.bmp
 	@mkdir -p $(B)/test-pak
 	python3 ports/gamecube/mkpak.py $(B)/test-pak/data.pak $(PAK_ARGS) TEST.TXT=$(TEST_SCRIPT)
 	cd $(B)/test-pak && $(BIN2S) -a 32 data.pak > data_pak.s
