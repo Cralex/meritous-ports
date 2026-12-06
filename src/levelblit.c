@@ -2267,33 +2267,55 @@ void DrawCircle(int x, int y, int r, unsigned char c)
 	}
 }
 
+/* The exact floor of the square root of n (n >= 0): what (int)sqrt(n) gives
+ * for the values a circle needs, without floating point, which the ARM9 and
+ * the SH-4 do in software or slowly. */
+static int isqrt(int n)
+{
+	unsigned int v = n, res = 0, bit = 1u << 30;
+	while (bit > v) bit >>= 2;
+	while (bit) {
+		if (v >= res + bit) { v -= res + bit; res = (res >> 1) + bit; }
+		else res >>= 1;
+		bit >>= 2;
+	}
+	return res;
+}
+
+/* A ring from radius r2 to r, or a disc if r2 <= 0, drawn a row at a time.
+ * Rows off the screen are skipped (they'd be clipped to nothing), and the
+ * square roots are integers: the ending's rings, up to 600 pixels across,
+ * took 90 ms a frame on the DSi.  It draws the same pixels as before. */
 void DrawCircleEx(int x, int y, int r, int r2, unsigned char c)
 {
 	int circ_y;
 
 	int len_x, outer_len_x, inner_len_x;
 
-	int inner_r = r2;
 	int diffi = r-r2;
-	if (inner_r < 1) inner_r = 1;
-
-
 
 	if (r < 1) return;
 	// a^2 + b^2 = c^2
 	for (circ_y = 0; circ_y < r; circ_y++) {
+		int up = (y - circ_y >= 0) && (y - circ_y < screen->h);
+		int down = (y + circ_y >= 0) && (y + circ_y < screen->h);
+		if (!up && !down) continue;
 		if (circ_y < (r-diffi)) {
-			outer_len_x = sqrt(r*r - circ_y*circ_y);
-			inner_len_x = sqrt((r-diffi)*(r-diffi) - circ_y*circ_y);
-			DrawRect(x - outer_len_x, y - circ_y, (outer_len_x - inner_len_x), 1, c);
-			DrawRect(x + inner_len_x, y - circ_y, (outer_len_x - inner_len_x), 1, c);
-			DrawRect(x - outer_len_x, y + circ_y, (outer_len_x - inner_len_x), 1, c);
-			DrawRect(x + inner_len_x, y + circ_y, (outer_len_x - inner_len_x), 1, c);
+			outer_len_x = isqrt(r*r - circ_y*circ_y);
+			inner_len_x = isqrt((r-diffi)*(r-diffi) - circ_y*circ_y);
+			if (up) {
+				DrawRect(x - outer_len_x, y - circ_y, (outer_len_x - inner_len_x), 1, c);
+				DrawRect(x + inner_len_x, y - circ_y, (outer_len_x - inner_len_x), 1, c);
+			}
+			if (down) {
+				DrawRect(x - outer_len_x, y + circ_y, (outer_len_x - inner_len_x), 1, c);
+				DrawRect(x + inner_len_x, y + circ_y, (outer_len_x - inner_len_x), 1, c);
+			}
 		} else {
-			len_x = sqrt(r*r - circ_y*circ_y);
+			len_x = isqrt(r*r - circ_y*circ_y);
 
-			DrawRect(x - len_x, y - circ_y, len_x*2, 1, c);
-			DrawRect(x - len_x, y + circ_y, len_x*2, 1, c);
+			if (up) DrawRect(x - len_x, y - circ_y, len_x*2, 1, c);
+			if (down) DrawRect(x - len_x, y + circ_y, len_x*2, 1, c);
 		}
 	}
 }
