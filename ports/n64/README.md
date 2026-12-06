@@ -1,6 +1,6 @@
 # Meritous for the Nintendo 64
 
-This directory holds the N64 port of Meritous, built with [libdragon](https://github.com/DragonMinded/libdragon). The game and its data are one ROM, `meritous.z64`. It needs the Expansion Pak, and saves in 128 KB of cartridge SRAM.
+This directory holds the N64 port of Meritous, built with [libdragon](https://github.com/DragonMinded/libdragon). The game and its data are one ROM, built twice for two kinds of cartridge save memory: `meritous.z64` saves in 128 KB of SRAM, and `meritous-flash.z64` in 128 KB of FlashRAM. It needs the Expansion Pak.
 
 **Status:** experimental. In ares it plays at the game's full speed (30 frames a second) with sound, and saves and continues. It hasn't been tried on a real N64 or a flash cartridge.
 
@@ -9,7 +9,7 @@ This directory holds the N64 port of Meritous, built with [libdragon](https://gi
 `build.sh` runs the build in a Docker image made from `Dockerfile` the first time:
 
 ```sh
-ports/n64/build.sh           # build-n64/meritous.z64
+ports/n64/build.sh           # build-n64/meritous.z64 and meritous-flash.z64
 ports/n64/build.sh clean
 ```
 
@@ -18,7 +18,7 @@ The image is libdragon's toolchain image ([`ghcr.io/anacierdem/libdragon`](https
 ## Running
 
 - **ares:** `ports/n64/test/run.sh` opens the ROM in [ares](https://ares-emu.net) with the Expansion Pak, without changing your ares settings. Or choose Load > Nintendo 64 in ares, with the Expansion Pak turned on in its settings.
-- **An N64:** with the Expansion Pak in, run `meritous.z64` from a flash cartridge that provides 128 KB of SRAM, such as the SummerCart64 or an EverDrive 64 (the ROM's header asks for it; see [Saving](#saving)).
+- **An N64:** with the Expansion Pak in, run `meritous.z64` or `meritous-flash.z64` from a flash cartridge, such as the SummerCart64 or an EverDrive 64. The ROM's header asks for its save memory (see [Saving](#saving)). Use `meritous-flash.z64` on a cartridge or emulator that provides only the save types of retail games.
 
 Without the Expansion Pak, the game says it needs one and stops.
 
@@ -44,9 +44,14 @@ Two changes to the shared game code make it fit: the title screen's ripple table
 
 ## Saving
 
-Games are saved in the cartridge's battery-backed SRAM. The ROM's header asks for 128 KB (the "SRAM 1Mbit" save type of the homebrew header that `ed64romconfig` writes), which flash cartridges and ares provide. At start-up the game checks that all 128 KB is there: it writes to four places and reads them back, then restores them, since a cartridge with less SRAM repeats it. Without it, the title screen says the game can't be saved, and a save point says so too.
+Games are saved in the cartridge's save memory. The two ROMs hold the same program and data; their headers (the homebrew header that `ed64romconfig` writes) ask for different save memory, and the program reads its own header to know which it has:
 
-The SRAM holds two slots of 64 KB. A save goes in the slot that doesn't hold the newest one, data first and header last, so switching off while saving leaves the previous save. Each slot's header holds "MRTS", a sequence number, the save's length and its CRC-32. Continue loads the newest slot whose data matches its CRC.
+- **`meritous.z64`: 128 KB of battery-backed SRAM** (the "SRAM 1Mbit" save type). No retail game used this much SRAM; flash cartridges and ares provide it. At start-up the game checks that all 128 KB is there: it writes to four places and reads them back, then restores them, since a cartridge with less SRAM repeats it.
+- **`meritous-flash.z64`: 128 KB of FlashRAM**, the save memory of retail games such as Paper Mario. It is erased in sectors of 16 KB and written in pages of 128 bytes, through commands written to the chip. At start-up the game reads the chip's identifier. The first Macronix chips (1997 and 1998) take read addresses in 16-bit units, so for those the game halves them.
+
+Without the save memory its header asks for, the title screen says the game can't be saved, and a save point says so too.
+
+Either holds two slots of 64 KB. A save goes in the slot that doesn't hold the newest one, with its header written last, so switching off while saving leaves the previous save. On FlashRAM, the slot's first sector is erased first, which takes away the old header, and the first page, with the new header, is written last. Each slot's header holds "MRTS", a sequence number, the save's length and its CRC-32. Continue loads the newest slot whose data matches its CRC. A save is checked by reading it back.
 
 The saves are in the compact format made for the Dreamcast's VMU (`MERITOUS_COMPACT_SAVE`, `src/savedelta.c`; see [the Dreamcast README](../dreamcast/README.md#saving)): the dungeon is generated from a seed, and a save holds only how the game differs from it. A save is under 1 KB in a new game, about 19 KB late in a typical one, and about 56 KB in an extreme one, which still fits a slot.
 
@@ -67,7 +72,7 @@ This costs time on the N64's CPU:
 | File | What it does |
 |---|---|
 | `shim/n64_sys.c` | Start-up (the Expansion Pak check), the game's data, timing, controllers, the prompts' button names, test hooks |
-| `shim/n64_save.c` | Saved games in the cartridge's SRAM |
+| `shim/n64_save.c` | Saved games in the cartridge's SRAM or FlashRAM |
 | `shim/n64_video.c` | The screen: the RDP converts each frame to the display's colours and draws the map |
 | `shim/n64_audio.c` | Sound through libdragon's audio buffers, mixed on the game's thread |
 | `shim/n64_compat.h` | Included ahead of the game's and the common shim's sources: sends `fopen()` to the cartridge's file system |
@@ -108,7 +113,7 @@ Commands for the N64:
 | `<ms> z <seed>` | The next new game's dungeon is generated from this seed |
 | `<ms> w` | Save the game, as at a save point. Only in play: during loading it saves a half-built dungeon and crashes |
 
-ares writes the SRAM to a file beside the ROM (`build-n64/meritous-test.ram`) only when it closes normally, not when `run.sh` stops it, so a test that saves and continues does both in one run (quit to the title screen with Escape, confirm, and choose Continue). Delete the file to start a test without a save.
+`SAVETYPE=flashram` builds the test ROM to save in FlashRAM instead of SRAM. ares writes the save memory to a file beside the ROM (`build-n64/meritous-test.ram`, or `.flash` for FlashRAM) only when it closes normally, not when `run.sh` stops it, so a test that saves and continues does both in one run (quit to the title screen with Escape, confirm, and choose Continue). Delete the file to start a test without a save.
 
 ## Tested
 
@@ -117,6 +122,6 @@ In ares v148 on macOS, by script:
 - The map drawn by the RDP matched a CPU redraw in every frame checked, including frames with an odd scroll.
 - The framebuffer on display matched the frame through the palette, with black margins.
 - Without the Expansion Pak, the message.
-- Saving, then quitting to the title screen and continuing: the save (138 bytes) loads, its CRC matches, and the game reads it back exactly. Without SRAM, or with only 32 KB (both by changing the save type in the ROM's header), the check finds no 128 KB and the game doesn't save.
+- Saving, then quitting to the title screen and continuing, on SRAM and on FlashRAM: the save (138 bytes) loads, its CRC matches, and the game reads it back exactly. Three saves in a row go to alternate slots, and Continue loads the third. Without SRAM, or with only 32 KB (both by changing the save type in the ROM's header), the check finds no 128 KB and the game doesn't save.
 
-Not yet tested: a real N64 or flash cartridge, a save kept across closing ares (it writes the SRAM file when it closes normally), large saves late in a game, the controllers themselves (the scripts press keys), and PAL.
+Not yet tested: a real N64 or flash cartridge, FlashRAM with ares's newer emulation (after v148, which models the chips' timing and their erasing; v148's erases only 128 bytes, and starts an erase or a write on the 0xD2 command, which the game also sends), a save kept across closing ares (it writes the SRAM file when it closes normally), large saves late in a game, the controllers themselves (the scripts press keys), and PAL.

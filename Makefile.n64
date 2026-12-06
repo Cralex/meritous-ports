@@ -2,10 +2,13 @@
 #   Makefile.n64 - build Meritous for the Nintendo 64 (with the Expansion
 #   Pak) with libdragon.
 #
-#   make -f Makefile.n64          builds build-n64/meritous.z64
+#   make -f Makefile.n64          builds build-n64/meritous.z64 (saves in
+#                                 128 KB of SRAM) and meritous-flash.z64
+#                                 (saves in FlashRAM)
 #   make -f Makefile.n64 test-z64 TEST_SCRIPT=path/to/TEST.TXT
 #                                 builds build-n64/meritous-test.z64,
-#                                 which runs the script
+#                                 which runs the script; SAVETYPE=flashram
+#                                 makes it save in FlashRAM
 #   make -f Makefile.n64 clean
 #
 #   Run it with libdragon installed (N64_INST set), or use
@@ -76,8 +79,10 @@ SHIM_HDR   = $(wildcard $(C)/shim/*.h) $(wildcard $(N64)/shim/*.h)
 # the help file that names the N64 controller's buttons.
 DATA_FILES = $(filter-out dat/d/helpfile.txt,$(shell find dat -type f | sort))
 
+SAVETYPE ?= sram1m
+
 .PHONY: all test-z64 clean
-all: $(B)/meritous.z64
+all: $(B)/meritous.z64 $(B)/meritous-flash.z64
 
 # The game's main() becomes meritous_main(), called by n64_sys.c.
 $(B)/game/levelblit.o: src/levelblit.c $(N64)/shim/n64_compat.h src/keynames.h src/save.h src/savedelta.h
@@ -118,8 +123,8 @@ define LINK
 endef
 
 # A ROM: the program (compressed), its symbols (for crash reports) and the
-# data, as n64.mk's %.z64 rule makes them.  Its header asks for 128 KB of
-# SRAM, for the saves (n64_save.c).
+# data, as n64.mk's %.z64 rule makes them.  Its header asks for the save
+# memory, $(4): sram1m (128 KB of SRAM) or flashram (n64_save.c reads it).
 define ROM
 	$(N64_SYM) $(1) $(1).sym
 	cp $(1) $(1).stripped
@@ -127,7 +132,7 @@ define ROM
 	$(N64_ELFCOMPRESS) -o $(dir $(1)) -c 1 $(1).stripped
 	rm -f $(3)
 	$(N64_TOOL) --title "Meritous" --toc --output $(3) --align 256 $(1).stripped --align 8 $(1).sym --align 16 $(2)
-	$(N64_ED64ROMCONFIG) --savetype sram1m $(3)
+	$(N64_ED64ROMCONFIG) --savetype $(4) $(3)
 endef
 
 # The DragonFS image's files, gathered in a folder.
@@ -145,7 +150,12 @@ $(B)/meritous.elf: $(CODE_OBJ)
 	$(call LINK,$@)
 
 $(B)/meritous.z64: $(B)/meritous.elf $(B)/data.dfs
-	$(call ROM,$<,$(B)/data.dfs,$@)
+	$(call ROM,$<,$(B)/data.dfs,$@,sram1m)
+
+# The same program and data, with a header that asks for FlashRAM.
+$(B)/meritous-flash.z64: $(B)/meritous.z64
+	cp $< $@
+	$(N64_ED64ROMCONFIG) --savetype flashram $@
 
 # A build that also runs a test script, put in the file system as TEST.TXT
 # (see ports/README.md, scripted testing).
@@ -154,7 +164,7 @@ test-z64: $(B)/meritous.elf
 	cp $(TEST_SCRIPT) $(B)/test-fs/TEST.TXT
 	$(N64_MKDFS) $(B)/test-data.dfs $(B)/test-fs >/dev/null
 	cp $(B)/meritous.elf $(B)/meritous-test.elf
-	$(call ROM,$(B)/meritous-test.elf,$(B)/test-data.dfs,$(B)/meritous-test.z64)
+	$(call ROM,$(B)/meritous-test.elf,$(B)/test-data.dfs,$(B)/meritous-test.z64,$(SAVETYPE))
 
 clean:
 	rm -rf $(B)

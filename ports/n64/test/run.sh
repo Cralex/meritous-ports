@@ -14,7 +14,8 @@
 # on the command line, so your own ares settings aren't changed.  ARES sets
 # the ares program (default: /Applications/ares.app); TIMEOUT (seconds,
 # default 300) stops a run that hangs; ARES_ARGS adds options, such as
-# --setting Nintendo64/ExpansionPak=false.
+# --setting Nintendo64/ExpansionPak=false; SAVETYPE=flashram builds the test
+# ROM to save in FlashRAM instead of SRAM.
 set -e
 cd "$(dirname "$0")/../../.."
 SCRIPT=$1
@@ -26,7 +27,7 @@ if [ -z "$SCRIPT" ]; then
 	exec "$ARES" --system "Nintendo 64" $SETTINGS $ARES_ARGS build-n64/meritous.z64
 fi
 
-ports/n64/build.sh test-z64 TEST_SCRIPT="$SCRIPT" >/dev/null
+ports/n64/build.sh test-z64 TEST_SCRIPT="$SCRIPT" SAVETYPE="${SAVETYPE:-sram1m}" >/dev/null
 rm -rf "$OUT"
 mkdir -p "$OUT"
 

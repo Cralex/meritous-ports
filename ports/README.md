@@ -10,7 +10,7 @@ This directory holds ports of Meritous to systems that have no SDL 1.2:
 | Nintendo GameCube (devkitPPC, libogc) | [`gamecube/`](gamecube/README.md) | `ports/gamecube/build.sh` | `build-gc/meritous.dol` |
 | Nintendo Wii (devkitPPC, libogc) | [`wii/`](wii/README.md) | `ports/wii/build.sh` | `build-wii/meritous-wii.zip` |
 | Sony PlayStation 2 (ps2sdk, gsKit), experimental | [`ps2/`](ps2/README.md) | `ports/ps2/build.sh` | `build-ps2/meritous.elf` |
-| Nintendo 64 with the Expansion Pak (libdragon), experimental | [`n64/`](n64/README.md) | `ports/n64/build.sh` | `build-n64/meritous.z64` |
+| Nintendo 64 with the Expansion Pak (libdragon), experimental | [`n64/`](n64/README.md) | `ports/n64/build.sh` | `build-n64/meritous.z64` (SRAM saves), `build-n64/meritous-flash.z64` (FlashRAM) |
 
 The game code in `src/` is shared with the original SDL version. It still calls SDL 1.2, SDL_image, SDL_mixer and zlib; each port supplies those calls. The changes to it are:
 
@@ -49,7 +49,7 @@ ports/
 │   ├── shim/          PS2 backend: gsKit, audsrv, DualShock, memory card
 │   └── test/          PCSX2 test runner
 ├── n64/
-│   ├── shim/          N64 backend: RDP, audio buffers, controllers, SRAM saves
+│   ├── shim/          N64 backend: RDP, audio buffers, controllers, SRAM or FlashRAM saves
 │   └── test/          ares test runner
 └── macos/
     ├── shim/          classic Mac OS backend: screen memory, Sound Manager, keyboard
