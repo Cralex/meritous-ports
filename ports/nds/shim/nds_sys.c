@@ -7,6 +7,9 @@
  * screens.  The data is built into the program (data_pak, as on the
  * GameCube), and fopen() reads it from memory.  Saves go in the folder
  * meritous on the SD card (or a flashcart's card), as normal gzip saves.
+ * The music is read from the folder meritous/music on the card, or from
+ * an archive built into the DSi-only part of the program (Makefile.nds,
+ * MUSIC=rom).
  * Sound is mixed by the shared mixer and streamed through maxmod.
  *
  * The game's main() is compiled as meritous_main() and runs in a thread
@@ -21,6 +24,7 @@
 #include <errno.h>
 #include <sys/stat.h>
 #include <fat.h>
+#include <sys/iosupport.h>
 #include <maxmod9.h>
 #include <zlib.h>
 
@@ -40,33 +44,52 @@ int nds_test_mode = 0;
  * ports/gamecube/mkpak.py; its numbers are big-endian). */
 
 extern const unsigned char data_pak[];
+extern const unsigned char music_pak[] __attribute__((weak));   /* MUSIC=rom */
 
 static unsigned int be32(const unsigned char *p)
 {
 	return (unsigned int)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3];
 }
 
-static const void *data_find(const char *path, size_t *size)
+static const void *pak_find(const unsigned char *pak, const char *path, size_t *size)
 {
 	unsigned int n, i;
 	const unsigned char *e;
 
-	if (memcmp(data_pak, "MPAK", 4) != 0) return NULL;
+	if (pak == NULL || memcmp(pak, "MPAK", 4) != 0) return NULL;
 	while (path[0] == '.' && path[1] == '/') path += 2;
-	n = be32(data_pak + 4);
-	for (i = 0, e = data_pak + 8; i < n; i++, e += 72) {
+	n = be32(pak + 4);
+	for (i = 0, e = pak + 8; i < n; i++, e += 72) {
 		if (strcmp((const char *)e, path) == 0) {
 			if (size) *size = be32(e + 68);
-			return data_pak + be32(e + 64);
+			return pak + be32(e + 64);
 		}
 	}
 	return NULL;
+}
+
+/* A file of the game's data.  The music's archive is in the DSi-only part
+ * of the program, which is loaded only in DSi mode. */
+static const void *data_find(const char *path, size_t *size)
+{
+	const void *p = pak_find(data_pak, path, size);
+	if (p == NULL && isDSiMode()) p = pak_find(music_pak, path, size);
+	return p;
 }
 
 /* The save folder: meritous on the DSi's SD card, else on the card of a
  * flashcart (libfat's sd: and fat:).  A folder of its own, since a DS's
  * games usually share one.  Empty if there's nowhere to save. */
 static char save_dir[32] = "";
+static int fat_ok = 0;                  /* libfat found a card */
+
+/* Whether the device a path starts with (sd: or fat:) is mounted.  newlib's
+ * mkdir() doesn't check, and reads before its table of devices when it
+ * isn't: with only a flashcart's fat:, mkdir("sd:/...") crashed. */
+static int mounted(const char *path)
+{
+	return FindDevice(path) >= 0;
+}
 
 static int writable(const char *dir)
 {
@@ -88,7 +111,9 @@ static void find_save_dir(void)
 		fprintf(stderr, "meritous: no SD card: games can't be saved\n");
 		return;
 	}
+	fat_ok = 1;
 	for (i = 0; i < 2; i++) {
+		if (!mounted(dirs[i])) continue;
 		mkdir(dirs[i], 0777);
 		if (writable(dirs[i])) {
 			snprintf(save_dir, sizeof(save_dir), "%s", dirs[i]);
@@ -113,14 +138,44 @@ static int save_path(const char *path, char *buf, size_t size)
 	return 1;
 }
 
-/* fopen() for the game (nds_compat.h): the data from the archive, anything
- * else (the saved game) from the save folder. */
+/* A music file (dat/m/NAME) in the folder meritous/music on the card,
+ * which a player can fill with the music the game's licence doesn't let us
+ * share (dat/m/README.md).  FAT ignores the names' case. */
+static FILE *music_open(const char *path)
+{
+	static const char *const dirs[] = { "sd:/meritous/music", "fat:/meritous/music" };
+	char buf[96];
+	FILE *f;
+	int i;
+	while (path[0] == '.' && path[1] == '/') path += 2;
+	if (!fat_ok || strncmp(path, "dat/m/", 6) != 0) return NULL;
+	for (i = 0; i < 2; i++) {
+		if (!mounted(dirs[i])) continue;
+		snprintf(buf, sizeof(buf), "%s/%s", dirs[i], path + 6);
+		f = fopen(buf, "rb");
+		if (f != NULL) {
+			fprintf(stderr, "meritous: music from %s\n", buf);
+			return f;
+		}
+	}
+	return NULL;
+}
+
+/* fopen() for the game (nds_compat.h): the data from the archive (music
+ * from the card first), anything else (the saved game) from the save
+ * folder. */
 FILE *nds_fopen(const char *path, const char *mode)
 {
 	char buf[96];
 	if (is_data(path)) {
+		if (strchr(mode, 'r') && !strchr(mode, '+')) {
+			FILE *f = music_open(path);
+			if (f != NULL) return f;
+		}
 		size_t size;
 		const void *data = data_find(path, &size);
+		if (data != NULL && strstr(path, "dat/m/") != NULL)
+			fprintf(stderr, "meritous: music from the ROM: %s\n", path);
 		if (data == NULL || strchr(mode, 'w') || strchr(mode, 'a') || strchr(mode, '+')) {
 			errno = data == NULL ? ENOENT : EROFS;
 			return NULL;

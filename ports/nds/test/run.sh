@@ -17,7 +17,8 @@
 # while a test runs.  The speed limit is turned off: emulated time follows
 # emulated cycles, so the timings don't depend on the host.  MELONDS sets
 # the program (default: the macOS app in /Applications); TIMEOUT (seconds,
-# default 300) stops a run that hangs.
+# default 300) stops a run that hangs.  MUSIC=rom builds the test ROM with
+# the music in it (Makefile.nds).
 set -e
 cd "$(dirname "$0")/../../.."
 SCRIPT=${1:?usage: DSI_FILES=<folder> run.sh <script>}
@@ -27,7 +28,7 @@ CONF="$HOME/Library/Preferences/melonDS/melonDS.toml"
 W=$PWD/build-nds/melonds
 OUT=build-nds/test-out
 
-ports/nds/build.sh test-nds TEST_SCRIPT="$SCRIPT" >/dev/null
+ports/nds/build.sh test-nds TEST_SCRIPT="$SCRIPT" MUSIC="${MUSIC:-sd}" >/dev/null
 
 mkdir -p "$W"
 [ -f "$W/dsi_nand.bin" ] || cp "$FILES/dsi_nand.bin" "$W/dsi_nand.bin"
@@ -36,11 +37,16 @@ cp "$CONF" "$W/melonDS.toml.saved"
 restore() { cp "$W/melonDS.toml.saved" "$CONF"; }
 trap restore EXIT INT TERM
 
-python3 -I - "$CONF" "$FILES" "$W" <<'EOF'
+python3 -I - "$CONF" "$FILES" "$W" "${DLDI_FOLDER:-}" <<'EOF'
 # Sets the keys melonDS needs for a DSi-mode test, section by section.
-import sys
-conf, files, work = sys.argv[1:4]
+import os, sys
+conf, files, work, dldi = sys.argv[1:5]
 want = {
+    # A homebrew (DLDI) card, which the game sees as fat:, made from the
+    # folder DLDI_FOLDER if it's set.
+    "DLDI": {"Enable": "true" if dldi else "false", "FolderSync": "true" if dldi else "false",
+             "FolderPath": f'"{os.path.abspath(dldi)}"' if dldi else '""',
+             "ImagePath": f'"{work}/dldi.bin"', "ImageSize": "1", "ReadOnly": "false"},
     "": {"LimitFPS": "false"},
     "Emu": {"ConsoleType": "1", "ExternalBIOSEnable": "false", "DirectBoot": "true"},
     "JIT": {"Enable": "false"},

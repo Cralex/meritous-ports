@@ -3,7 +3,11 @@
 #   devkitARM, libnds and calico.  Work in progress: the ending isn't laid
 #   out for the DS yet.
 #
-#   make -f Makefile.nds          builds build-nds/meritous.nds
+#   make -f Makefile.nds          builds build-nds/meritous.nds, which
+#                                 plays music from the SD card
+#   make -f Makefile.nds MUSIC=rom
+#                                 builds it with the music in dat/m in the
+#                                 ROM (don't share such a build)
 #   make -f Makefile.nds test-nds TEST_SCRIPT=path/to/TEST.TXT
 #                                 builds build-nds/meritous-test.nds,
 #                                 which runs the script
@@ -75,15 +79,38 @@ SHIM_HDR   = $(wildcard $(C)/shim/*.h) $(wildcard $(NDS)/shim/*.h)
 # on the GameCube): dat/, with the DSi's help file (ports/nds/helpfile.txt:
 # 31 columns, naming the DS's buttons).  Built in, rather than read from the
 # ROM's file system, so it doesn't depend on how the ROM was started.
-DATA_FILES = $(filter-out dat/d/helpfile.txt,$(shell find dat -type f | sort))
+#
+# The music (dat/m) isn't in it: the DS-mode part of the program has room
+# for 3.5 MB, which the program and the rest of the data nearly fill.  By
+# default the game reads the music from the SD card (meritous/music;
+# nds_sys.c).  With MUSIC=rom it's packed into an archive of its own and
+# linked into the DSi-only part (a .twl section, loaded into the DSi's
+# extra memory, with room for 2.5 MB); files on the SD card still come
+# first.
+MUSIC ?= sd
+MUSIC_FILES = $(filter-out dat/m/README.md,$(shell find dat/m -type f | sort))
+DATA_FILES = $(filter-out dat/d/helpfile.txt $(MUSIC_FILES),$(shell find dat -type f | sort))
 PAK_ARGS   = $(foreach f,$(DATA_FILES),$(f)=$(f)) dat/d/helpfile.txt=$(NDS)/helpfile.txt
+ifeq ($(MUSIC),rom)
+MUSIC_OBJ = $(B)/pak/music_pak.o
+else ifeq ($(MUSIC),sd)
+MUSIC_OBJ =
+else
+$(error MUSIC is sd or rom)
+endif
 NDSTOOL_ARGS = -7 $(CALICO)/bin/ds7_maine.elf -b $(CALICO)/share/nds-icon.bmp \
                "Meritous;DSi prototype;GPL v3 or later"
 
-.PHONY: all test-nds clean
+.PHONY: all test-nds clean FORCE
 all: $(B)/meritous.nds
 
-$(B)/pak/data.pak: $(DATA_FILES) $(NDS)/helpfile.txt ports/gamecube/mkpak.py
+# Which MUSIC the program was last linked with, so that changing it links
+# the program again.
+$(B)/music-mode: FORCE
+	@mkdir -p $(B)
+	@[ "$$(cat $@ 2>/dev/null)" = "$(MUSIC)" ] || echo "$(MUSIC)" > $@
+
+$(B)/pak/data.pak: $(DATA_FILES) $(NDS)/helpfile.txt ports/gamecube/mkpak.py Makefile.nds
 	@mkdir -p $(dir $@)
 	python3 ports/gamecube/mkpak.py $@ $(PAK_ARGS)
 
@@ -91,8 +118,19 @@ $(B)/pak/data_pak.o: $(B)/pak/data.pak
 	cd $(B)/pak && $(BIN2S) -a 32 data.pak > data_pak.s
 	$(CC) $(ARCH) -x assembler-with-cpp -c -o $@ $(B)/pak/data_pak.s
 
-$(B)/meritous.elf: $(CODE_OBJ) $(B)/pak/data_pak.o
-	$(CC) $(LDFLAGS) -o $@ $(GAME_OBJ) $(COMMON_OBJ) $(SHIM_OBJ) $(B)/pak/data_pak.o \
+# The music's archive, in a .twl section (music_pak, a weak symbol in
+# nds_sys.c, which is NULL without it).
+$(B)/pak/music.pak: $(MUSIC_FILES) ports/gamecube/mkpak.py
+	@mkdir -p $(dir $@)
+	@[ -n "$(MUSIC_FILES)" ] || { echo "MUSIC=rom: dat/m holds no music (see dat/m/README.md)" >&2; exit 1; }
+	python3 ports/gamecube/mkpak.py $@ $(foreach f,$(MUSIC_FILES),$(f)=$(f))
+
+$(B)/pak/music_pak.o: $(B)/pak/music.pak
+	printf '\t.section .twl.music,"a"\n\t.balign 32\n\t.global music_pak\nmusic_pak:\n\t.incbin "%s"\n' $< > $(B)/pak/music_pak.s
+	$(CC) $(ARCH) -c -o $@ $(B)/pak/music_pak.s
+
+$(B)/meritous.elf: $(CODE_OBJ) $(B)/pak/data_pak.o $(MUSIC_OBJ) $(B)/music-mode
+	$(CC) $(LDFLAGS) -o $@ $(GAME_OBJ) $(COMMON_OBJ) $(SHIM_OBJ) $(B)/pak/data_pak.o $(MUSIC_OBJ) \
 		$(B)/libxmp.a $(B)/libz.a $(LIBS)
 
 $(B)/meritous.nds: $(B)/meritous.elf
@@ -100,13 +138,13 @@ $(B)/meritous.nds: $(B)/meritous.elf
 
 # A test ROM: the same program, with the script packed in as TEST.TXT
 # (see ports/README.md, scripted testing).
-test-nds: $(CODE_OBJ)
+test-nds: $(CODE_OBJ) $(MUSIC_OBJ)
 	@mkdir -p $(B)/test-pak
 	python3 ports/gamecube/mkpak.py $(B)/test-pak/data.pak $(PAK_ARGS) TEST.TXT=$(TEST_SCRIPT)
 	cd $(B)/test-pak && $(BIN2S) -a 32 data.pak > data_pak.s
 	$(CC) $(ARCH) -x assembler-with-cpp -c -o $(B)/test-pak/data_pak.o $(B)/test-pak/data_pak.s
 	$(CC) $(LDFLAGS) -o $(B)/meritous-test.elf $(GAME_OBJ) $(COMMON_OBJ) $(SHIM_OBJ) \
-		$(B)/test-pak/data_pak.o $(B)/libxmp.a $(B)/libz.a $(LIBS)
+		$(B)/test-pak/data_pak.o $(MUSIC_OBJ) $(B)/libxmp.a $(B)/libz.a $(LIBS)
 	$(NDSTOOL) -c $(B)/meritous-test.nds -9 $(B)/meritous-test.elf $(NDSTOOL_ARGS)
 
 $(B)/game/levelblit.o: src/levelblit.c src/keynames.h src/save.h
