@@ -9,7 +9,7 @@ This directory holds ports of Meritous to systems that have no SDL 1.2:
 | Classic Mac OS, PowerPC (Retro68) | [`macos/`](macos/README.md) | `ports/macos/build.sh` | `build-mac/Meritous.dsk` |
 | Nintendo GameCube (devkitPPC, libogc) | [`gamecube/`](gamecube/README.md) | `ports/gamecube/build.sh` | `build-gc/meritous.dol` |
 | Nintendo Wii (devkitPPC, libogc) | [`wii/`](wii/README.md) | `ports/wii/build.sh` | `build-wii/meritous-wii.zip` |
-| Sony PlayStation 2 (ps2sdk, gsKit), experimental | [`ps2/`](ps2/README.md) | `ports/ps2/build.sh` | `build-ps2/meritous.elf` |
+| Sony PlayStation 2 (ps2sdk, gsKit) | [`ps2/`](ps2/README.md) | `ports/ps2/build.sh` | `build-ps2/meritous.elf` |
 | Nintendo 64 with the Expansion Pak (libdragon), experimental | [`n64/`](n64/README.md) | `ports/n64/build.sh` | `build-n64/meritous.z64` (SRAM saves), `build-n64/meritous-flash.z64` (FlashRAM) |
 
 The game code in `src/` is shared with the original SDL version. It still calls SDL 1.2, SDL_image, SDL_mixer and zlib; each port supplies those calls. The changes to it are:

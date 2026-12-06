@@ -2,7 +2,7 @@
 
 This directory holds the PS2 port of Meritous, built with ps2sdk and gsKit. The whole game, data included, is one program, `meritous.elf`.
 
-**Status:** experimental. In PCSX2 it plays, with sound, saving to a memory card, and Continue. Not yet tried on a real PS2.
+**Status:** playable in PCSX2, with sound, saving to a memory card, and Continue. Not yet tried on a real PS2.
 
 ## Building
 
