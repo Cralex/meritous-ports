@@ -10,9 +10,11 @@
  *   block averaged into one 15-bit pixel.  The bottom screen shows the
  *   status display, its pieces copied from the frame at full size and
  *   rearranged to fit 256 pixels across (compose_status).
- * - Other screens (title, help, map, ending) aren't laid out for the DS
- *   yet: the top screen shows the frame at half size, and the bottom the
- *   256x192 middle of it at full size, where most menus and prompts are.
+ * - The title, the help file, the map and the ending's text and credits
+ *   are laid out for the two screens (port_title_frame, port_help_frame,
+ *   map_top, port_ending_frame).  Other screens show the frame at 0.4 of
+ *   its size on the top screen and its 256x192 middle at full size on the
+ *   bottom one, where most menus and prompts are.
  *
  * Statistics are kept: frame intervals, the time each frame the game is
  * busy (not in SDL_Delay, which includes sound mixed by maxmod's thread
@@ -132,9 +134,33 @@ static char boss_name[40] = "";
 
 extern int tele_select;
 
-int port_text(int x, int y, const char *str, unsigned char col)
+/* The ending's frames (port_ending_frame): -1 if this frame isn't one, 0
+ * for the story's text, 1 for the credits, 2 for the opening fly-over.
+ * During the fly-over, the bottom screen is turned dark. */
+static int ending_frame = -1;
+static int bottom_dark = 0;
+
+static void add_text(int x, int y, const char *str, unsigned char col)
 {
 	int len, i;
+	/* Text drawn again in the same place (blinking, shadows) replaces it. */
+	for (i = 0; i < n_texts; i++)
+		if (texts[i].x == x && texts[i].y == y && strcmp(texts[i].str, str) == 0) {
+			texts[i].col = col;
+			return;
+		}
+	len = strlen(str) + 1;
+	if (n_texts == MAX_TEXTS || pool_used + len > (int)sizeof(text_pool)) return;
+	texts[n_texts].x = x;
+	texts[n_texts].y = y;
+	texts[n_texts].col = col;
+	texts[n_texts].str = memcpy(text_pool + pool_used, str, len);
+	pool_used += len;
+	n_texts++;
+}
+
+int port_text(int x, int y, const char *str, unsigned char col)
+{
 	if (title_frame) {
 		if (n_title < TITLE_TEXTS) {
 			title_text[n_title].x = x;
@@ -157,26 +183,17 @@ int port_text(int x, int y, const char *str, unsigned char col)
 		}
 		return 1;
 	}
+	if (ending_frame >= 0) {
+		add_text(x, y, str, col);
+		return 1;
+	}
 	if (!capturing) return 0;
 	if (x == 22 && y == 33) {                       /* the boss's name (DrawBossHP) */
 		snprintf(boss_name, sizeof(boss_name), "%s", str);
 		return 1;
 	}
 	if (!((y >= 29 && y < 466) || (y >= 466 && x >= 400) || (tele_select && y < 29 && x < 600))) return 0;
-	/* Text drawn again in the same place (blinking, shadows) replaces it. */
-	for (i = 0; i < n_texts; i++)
-		if (texts[i].x == x && texts[i].y == y && strcmp(texts[i].str, str) == 0) {
-			texts[i].col = col;
-			return 1;
-		}
-	len = strlen(str) + 1;
-	if (n_texts == MAX_TEXTS || pool_used + len > (int)sizeof(text_pool)) return 1;
-	texts[n_texts].x = x;
-	texts[n_texts].y = y;
-	texts[n_texts].col = col;
-	texts[n_texts].str = memcpy(text_pool + pool_used, str, len);
-	pool_used += len;
-	n_texts++;
+	add_text(x, y, str, col);
 	return 1;
 }
 
@@ -337,12 +354,12 @@ static void draw_artifacts(void)
 extern unsigned char font_data[128][8][8];
 int font_glyph(int c);                  /* levelblit.c: the glyph for a character */
 
-static void draw_string_in(u8 *buf, int x, int y, const char *s, u8 col)
+static void draw_string_h(u8 *buf, int h, int x, int y, const char *s, u8 col)
 {
 	int px, py;
 	for (; *s; s++, x += 8) {
 		const unsigned char (*g)[8] = font_data[font_glyph(*s)];
-		if (x < 0 || x > DS_W - 8 || y < 0 || y > DS_H - 8) continue;
+		if (x < 0 || x > DS_W - 8 || y < 0 || y > h - 8) continue;
 		for (py = 0; py < 8; py++) {
 			u8 *d = buf + (y + py) * DS_W + x;
 			for (px = 0; px < 8; px++) {
@@ -352,6 +369,11 @@ static void draw_string_in(u8 *buf, int x, int y, const char *s, u8 col)
 			}
 		}
 	}
+}
+
+static void draw_string_in(u8 *buf, int x, int y, const char *s, u8 col)
+{
+	draw_string_h(buf, DS_H, x, y, s, col);
 }
 
 static void draw_string(int x, int y, const char *s, u8 col)
@@ -398,14 +420,14 @@ static void draw_boss_bar(void)
 
 struct line { char s[PANEL_COLS + 1]; u8 col; u8 left; };
 
-static int wrap(const char *str, u8 col, int left, struct line *out, int n, int max)
+static int wrap_cols(const char *str, u8 col, int left, struct line *out, int n, int max, int cols)
 {
 	while (*str && n < max) {
 		int len = strcspn(str, "\n"), take = len, skip;
-		if (take > PANEL_COLS) {
+		if (take > cols) {
 			int i;
-			take = PANEL_COLS;
-			for (i = PANEL_COLS; i > 0 && str[i] != ' '; i--) { }
+			take = cols;
+			for (i = cols; i > 0 && str[i] != ' '; i--) { }
 			if (i > 0) take = i;
 		}
 		skip = take;
@@ -421,6 +443,11 @@ static int wrap(const char *str, u8 col, int left, struct line *out, int n, int 
 		if (*str == '\n') str++;
 	}
 	return n;
+}
+
+static int wrap(const char *str, u8 col, int left, struct line *out, int n, int max)
+{
+	return wrap_cols(str, col, left, out, n, max, PANEL_COLS);
 }
 
 /* On the top screen, an ellipsis in the middle of where each piece of
@@ -567,6 +594,141 @@ static void draw_help(void)
 	for (i = 0; i < DS_W * DS_H; i++) dst[i] = pal15[top8[i]];
 }
 
+/* ------------------------------------------------------------------ */
+/* The ending (ending.c).  The game calls port_ending_frame() as it starts
+ * a frame with text, and the text is taken (port_text) and laid out at
+ * full size:
+ *
+ * - The story's text (DrawPText, DrawSText, DrawSTextV): 10 to 15 lines of
+ *   up to 63 characters, over a background of bands of colour or a border
+ *   of tiles.  Both screens are one 256x384 page: the frame, without its
+ *   text, is scaled to fill it, and the text goes over it, each
+ *   paragraph's lines joined and wrapped to 31 columns.  Each word keeps
+ *   the colour of the line it came from, since the lines fade in one by
+ *   one.  A line that starts with spaces ("[[ BEST ENDING ]]") is centred
+ *   on a row of its own.
+ * - The credits (DrawCredits): the top screen shows the frame, shrunk, as
+ *   on other screens; the bottom one shows the credits on screen, each as
+ *   what (up to its first double space) and, in a row below, who, moving
+ *   up the screen as they do in the frame.  Without credits on screen (as
+ *   they start, and the last picture, "The End"), it's black: the middle
+ *   of "The End" at full size would show only part of the words.
+ * - The opening fly-over (DrawScrolly, DrawCircuitFlash): the top screen
+ *   shows the frame, shrunk, and the bottom one is turned dark, as there's
+ *   nothing in it to see in detail. */
+void port_ending_frame(int credits)
+{
+	ending_frame = credits;
+	capturing = 0;
+	n_texts = 0;
+	pool_used = 0;
+}
+
+#define PAGE_H (2 * DS_H)
+static u8 page8[DS_W * PAGE_H] __attribute__((aligned(32)));
+
+struct seg { s16 col, row; u8 colour, len; const char *s; };
+#define MAX_SEGS 400
+
+static int by_y(const void *a, const void *b)
+{
+	return ((const struct text *)a)->y - ((const struct text *)b)->y;
+}
+
+static void ending_page(void)
+{
+	static struct seg segs[MAX_SEGS];
+	static u16 fx[DS_W];
+	u16 *top_px = (u16 *)bgGetGfxPtr(top_bg);
+	int i, n = 0, row = 0, col = 0, rows, y0;
+	char word[PANEL_COLS + 1];
+
+	/* The background: the frame scaled to the page, a pixel from the
+	 * middle of each 2.5 x 1.25 block. */
+	if (fx[DS_W - 1] == 0)
+		for (i = 0; i < DS_W; i++) fx[i] = i * 5 / 2 + 1;
+	for (i = 0; i < PAGE_H; i++) {
+		const u8 *src = (const u8 *)screen->pixels + (i * 5 / 4) * screen->pitch;
+		u8 *dst = page8 + i * DS_W;
+		int x;
+		for (x = 0; x < DS_W; x++) dst[x] = src[fx[x]];
+	}
+
+	/* The text, as words placed in rows and columns. */
+	qsort(texts, n_texts, sizeof(texts[0]), by_y);
+	for (i = 0; i < n_texts && n < MAX_SEGS; i++) {
+		const char *p = texts[i].str;
+		if (p[strspn(p, " ")] == 0) {                  /* a blank line ends the paragraph */
+			if (col > 0) { row++; col = 0; }
+			row++;
+			continue;
+		}
+		if (p[0] == ' ') {                             /* centred on a row of its own */
+			int len;
+			if (col > 0) { row++; col = 0; }
+			p += strspn(p, " ");
+			len = strlen(p);
+			while (len > 0 && p[len - 1] == ' ') len--;
+			if (len > PANEL_COLS) len = PANEL_COLS;
+			segs[n++] = (struct seg){ (PANEL_COLS - len) / 2, row, texts[i].col, len, p };
+			row++;
+			continue;
+		}
+		while (*p && n < MAX_SEGS) {
+			int w;
+			p += strspn(p, " ");
+			w = strcspn(p, " ");
+			if (w == 0) break;
+			if (w > PANEL_COLS) w = PANEL_COLS;
+			if (col > 0 && col + 1 + w > PANEL_COLS) { row++; col = 0; }
+			if (col > 0) col++;
+			segs[n++] = (struct seg){ col, row, texts[i].col, w, p };
+			col += w;
+			p += w;
+		}
+	}
+	rows = row + (col > 0);
+	while (rows > 0) {                                 /* trailing blank rows */
+		for (i = 0; i < n && segs[i].row != rows - 1; i++) { }
+		if (i < n) break;
+		rows--;
+	}
+	y0 = (PAGE_H - rows * 10) / 2;
+	if (y0 < 2) y0 = 2;
+	for (i = 0; i < n; i++) {
+		memcpy(word, segs[i].s, segs[i].len);
+		word[segs[i].len] = 0;
+		draw_string_h(page8, PAGE_H, (DS_W - PANEL_COLS * 8) / 2 + segs[i].col * 8, y0 + segs[i].row * 10,
+		              word, segs[i].colour);
+	}
+
+	for (i = 0; i < DS_W * DS_H; i++) top_px[i] = pal15[page8[i]];
+	memcpy(bottom, page8 + DS_W * DS_H, DS_W * DS_H);
+}
+
+static void credits_bottom(void)
+{
+	static struct line lines[MAX_LINES];
+	int i, j;
+	memset(bottom, 0, sizeof(bottom));             /* the credits' background (DrawCredits) */
+	for (i = 0; i < n_texts; i++) {
+		const char *p = texts[i].str, *gap = strstr(p, "  ");
+		char what[PANEL_COLS + 1];
+		int y = texts[i].y * DS_H / 480 - 6, n;
+		u8 c = texts[i].col;
+		if (gap != NULL) {
+			int len = gap - p < PANEL_COLS ? gap - p : PANEL_COLS;
+			memcpy(what, p, len);
+			what[len] = 0;
+			draw_string(4, y, what, c);
+			p = gap + strspn(gap, " ");
+			y += 10;
+		}
+		n = wrap_cols(p, c, 1, lines, 0, MAX_LINES, PANEL_COLS - 2);
+		for (j = 0; j < n; j++) draw_string(20, y + j * 10, lines[j].s, c);
+	}
+}
+
 /* The title's bottom screen: the part of the title around the menu, at
  * full size, with the menu (and its cursor, drawn as the game draws it)
  * back in place over it, and the version in the corner. */
@@ -648,6 +810,7 @@ void SDL_UpdateRect(SDL_Surface *s, Sint32 x, Sint32 y, Uint32 w, Uint32 h)
 
 	t0 = nds_usec();
 	if (help_frame) draw_help();
+	else if (ending_frame == 0) ending_page();
 	else if (progress_frame) { }
 	else if (play_frame && map_enabled) map_top();
 	else if (play_frame) {
@@ -657,8 +820,16 @@ void SDL_UpdateRect(SDL_Surface *s, Sint32 x, Sint32 y, Uint32 w, Uint32 h)
 	half_us += nds_usec() - t0;
 	/* The bottom screen changes slowly: it's updated every other frame
 	 * (the help file's both screens are drawn together, every frame). */
-	if (help_frame || progress_frame || (port_frames_shown & 1)) {
-		if (help_frame) { }
+	/* The bottom screen is turned dark during the fly-over (by the display's
+	 * brightness, since colour 0 isn't black in its palette), and isn't
+	 * drawn; after it, it's drawn before it's turned up again. */
+	if (ending_frame == 2) {
+		if (!bottom_dark) setBrightness(2, -16);
+		bottom_dark = 1;
+	} else if (help_frame || progress_frame || ending_frame >= 0 || bottom_dark || (port_frames_shown & 1)) {
+		if (help_frame || ending_frame == 0) { }
+		else if (ending_frame == 1 && n_texts) credits_bottom();
+		else if (ending_frame == 1) memset(bottom, 0, sizeof(bottom));
 		else if (progress_frame) copy_block((640 - DS_W) / 2, (480 - DS_H) / 2, DS_W, DS_H, 0, 0);
 		else if (title_frame) title_bottom();
 		else if (play_frame && map_enabled) {
@@ -668,9 +839,12 @@ void SDL_UpdateRect(SDL_Surface *s, Sint32 x, Sint32 y, Uint32 w, Uint32 h)
 		else copy_block((640 - DS_W) / 2, (480 - DS_H) / 2, DS_W, DS_H, 0, 0);
 		DC_FlushRange(bottom, sizeof(bottom));
 		dmaCopy(bottom, bgGetGfxPtr(bottom_bg), sizeof(bottom));
+		if (bottom_dark) setBrightness(2, 0);
+		bottom_dark = 0;
 	}
 	play_frame = 0;
 	help_frame = 0;
+	ending_frame = -1;
 	title_frame = 0;
 	progress_frame = 0;
 	texts_clear();
@@ -788,7 +962,9 @@ static u32 top_pixel(int x, int y)
 
 static u32 bottom_pixel(int x, int y)
 {
-	const SDL_Color *c = &hw_palette[bottom[y * DS_W + x]];
+	const SDL_Color *c;
+	if (bottom_dark) return 0;                  /* turned dark (the ending's fly-over) */
+	c = &hw_palette[bottom[y * DS_W + x]];
 	return (u32)c->r << 16 | c->g << 8 | c->b;
 }
 

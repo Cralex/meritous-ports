@@ -1,7 +1,6 @@
 #
 #   Makefile.nds - build Meritous for the Nintendo DSi (in DSi mode) with
-#   devkitARM, libnds and calico.  Work in progress: the ending isn't laid
-#   out for the DS yet.
+#   devkitARM, libnds and calico.
 #
 #   make -f Makefile.nds          builds build-nds/meritous.nds, which
 #                                 plays music from the SD card

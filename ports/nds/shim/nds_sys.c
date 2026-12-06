@@ -1,7 +1,7 @@
 /*
  * nds_sys.c - the DSi backend for Meritous (in DSi mode: 133 MHz, 16 MB):
  * start-up, the game's data, timing, buttons and test hooks.  The screens
- * are in nds_video.c.  Work in progress.
+ * are in nds_video.c.
  *
  * The game draws 640x480 frames, which nds_video.c fits onto the two DS
  * screens.  The data is built into the program (data_pak, as on the
@@ -451,10 +451,17 @@ const char *port_test_script(void)
 /* The heap's bounds, set by calico's start-up code. */
 extern char *fake_heap_start, *fake_heap_end;
 
-/* 'm': memory.  'p': where the time went since the last 'p'. */
+/* 'm': memory.  'p': where the time went since the last 'p'.  'e <shield>':
+ * in play, go to the ending, as when the last boss is beaten; a shield of
+ * 30 gives the best ending. */
+extern int show_ending, player_shield;
+
 void port_test_command(char cmd, int arg)
 {
-	(void)arg;
+	if (cmd == 'e') {
+		player_shield = arg;
+		show_ending = 1;
+	}
 	if (cmd == 'm') {
 		struct mallinfo mi = mallinfo();
 		char *brk = sbrk(0);

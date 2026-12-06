@@ -11,7 +11,7 @@ This directory holds ports of Meritous to systems that have no SDL 1.2:
 | Nintendo Wii (devkitPPC, libogc) | [`wii/`](wii/README.md) | `ports/wii/build.sh` | `build-wii/meritous-wii.zip` |
 | Sony PlayStation 2 (ps2sdk, gsKit) | [`ps2/`](ps2/README.md) | `ports/ps2/build.sh` | `build-ps2/meritous.elf` |
 | Nintendo 64 with the Expansion Pak (libdragon), experimental | [`n64/`](n64/README.md) | `ports/n64/build.sh` | `build-n64/meritous.z64` (SRAM saves), `build-n64/meritous-flash.z64` (FlashRAM) |
-| Nintendo DSi and 3DS in DSi mode (devkitARM, libnds, calico), work in progress | [`nds/`](nds/README.md) | `ports/nds/build.sh` | `build-nds/meritous.nds` |
+| Nintendo DSi and 3DS in DSi mode (devkitARM, libnds, calico), experimental | [`nds/`](nds/README.md) | `ports/nds/build.sh` | `build-nds/meritous.nds` |
 
 The game code in `src/` is shared with the original SDL version. It still calls SDL 1.2, SDL_image, SDL_mixer and zlib; each port supplies those calls. The changes to it are:
 
@@ -24,6 +24,7 @@ The game code in `src/` is shared with the original SDL version. It still calls 
 - With `MERITOUS_PAUSE_MUSIC` (the N64), the music pauses while the game saves and while it builds or loads a dungeon, leaving a slow CPU the time mixing it takes (`Mix_PauseMusic` and `Mix_ResumeMusic`, added to the shared mixer). The title screen's music resumes once the dungeon is ready; a failed load returns to the title screen, which starts its music again.
 - The help screen draws only the visible edges of its box's nested rectangles, and moves its cursor every 30 ms whatever the drawing took. On the N64, filling all seven rectangles took longer than everything else, so the cursor moved about six times slower than on a PC.
 - `DrawCircleEx` skips rows off the screen and takes its square roots in integers, drawing the same pixels: the ending's rings, up to 600 pixels across, took 90 ms a frame on the DSi, whose ARM9 does floating point in software.
+- With `MERITOUS_PORT_HUD`, the ending tells the port what each frame is (`port_ending_frame`: the story's text, the credits, or the opening fly-over), so the DSi can lay it out for its two screens.
 - A port can draw the map with its graphics chip (`MERITOUS_PORT_HWBLIT`; `port_hw_begin` and `port_hw_end` around `DrawLevel`'s work), as the N64 does.
 - Fixes for problems that matter on a 16 MB machine, or when a dungeon is generated again from its seed. Each new game leaked the room connections of failed generation attempts (about 250 KB), reloaded the monster sprites, and dropped the previous game's enemy-location lists. The room-distance cache was never cleared, so it kept growing, and later games in a session used distances from earlier dungeons. The "place of power" search started from the previous dungeon's room.
 - The checkpoint map (when teleporting) read `rooms[-1]` for every square outside a room, and when no checkpoint was in view it treated those squares as the selected checkpoint, so on some builds the empty background flashed. It now skips squares outside rooms. The screen drawing also read `rooms[-1]` there (`GetVisited`), with no visible effect; it no longer does.

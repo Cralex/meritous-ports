@@ -2,7 +2,19 @@
 
 This directory holds the DSi port of Meritous, built with devkitARM, libnds and calico. It runs in DSi mode only, on a DSi or 3DS, which has 16 MB of memory and a 133 MHz CPU. Started on a DS, or in DS mode (as some flashcarts do), it says it needs DSi mode and stops. The DSi menu shows the game's icon, made from `dat/i/icon.png` by `mkicon.py`. The game draws 640x480 frames, which the port fits onto the two screens.
 
-**Status:** work in progress. In melonDS it plays with sound and music, and saves. The ending isn't laid out for the DS yet. It hasn't been tried on a real DSi or 3DS.
+**Status:** experimental. In melonDS it plays from the title screen to the ending, with sound and music, and saves. It hasn't been tried on a real DSi or 3DS.
+
+## The two screens
+
+The game draws 640x480 frames, and the port arranges each kind of screen for the DS's two 256x192 screens. Where text would be too small at the frames' reduced size, the game tells the port what it's drawing (with `MERITOUS_PORT_HUD`), and the port takes the text as the game draws it and shows it at full size:
+
+- **Play:** the top screen shows the 512x384 middle of the frame at half size. The bottom screen shows the status display, rearranged, and any message.
+- **The title screen, the help file and the map** have layouts of their own.
+- **The ending's story text:** both screens are one page. The frame's background is scaled to fill it, and the text goes over it at full size, each paragraph rewrapped to 31 columns. Each word keeps the colour of its line, so the lines still fade in one by one (`port_ending_frame`, `ending_page` in `nds_video.c`). nop90's [3DS port](https://github.com/nop90/Meritous-3ds) rewrapped the same text by hand; here the original wording is rewrapped as it's drawn.
+- **The credits:** the top screen shows the frame, shrunk. The bottom screen shows the credits scrolling, each as its role and, below it, the name.
+- **Other screens** show the whole frame shrunk on the top screen and its middle at full size on the bottom one.
+
+During the ending's opening fly-over, the top screen shows it shrunk and the bottom screen is dark (by the display's brightness): there's nothing in it to see in detail. The fly-over runs at about 24 frames a second instead of 30.
 
 ## Building
 
@@ -49,6 +61,7 @@ Commands for the DSi:
 |---|---|
 | `<ms> m` | Log the memory in use |
 | `<ms> p` | Log where the time went since the last `p` |
+| `<ms> e <shield>` | In play, go to the ending, as when the last boss is beaten. A shield of 30 gives the best ending, anything lower the normal one |
 
 ## Tested
 
@@ -57,5 +70,6 @@ In melonDS 1.1 in DSi mode, by script:
 - **The default build:** with both on a DLDI card, both play from it. Without a card, the game plays without music and says it can't save.
 - **Saving:** a save point writes `fat:/meritous/SaveFile.sav` on a DLDI card.
 - **DS mode:** the game stops at start-up. The test checked the log, not the message on the screen.
+- **Both endings** (with the `e` command): the story's text over both screens, fading in, and the credits on the bottom screen.
 
 Not yet tested: a real DSi or 3DS, the DSi's own SD card, and continuing from a save on the card. melonDS copies a DLDI card back to its folder only when it closes normally, which a test doesn't do.

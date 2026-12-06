@@ -41,6 +41,16 @@ void DrawStream(int t);
 void InitParticleStorm();
 void RunParticleStorm(int offset);
 
+#ifdef MERITOUS_PORT_HUD
+/* Called as a frame starts: 0 for the story's text, 1 for the credits, 2
+ * for the opening fly-over, which has nothing to read.  The port can lay
+ * the frame out for its screen. */
+void port_ending_frame(int credits);
+#define ENDING_FRAME(credits) port_ending_frame(credits)
+#else
+#define ENDING_FRAME(credits)
+#endif
+
 SDL_Surface *streamspr = NULL, *glitter = NULL;
 
 SDL_Color ending_pal[256];
@@ -201,6 +211,7 @@ void DrawSText(int t)
 {
 	int offset = 540 + (t / 2);
 	int i, c;
+	ENDING_FRAME(0);
 	t = t * 350 / 500;
 	int cl = 350 - t;
 	
@@ -234,6 +245,7 @@ void DrawSTextV(int t)
 {
 	int offset = 540 + (t / 2);
 	int i, c;
+	ENDING_FRAME(0);
 	t = t * 350 / 500;
 	int cl = 350 - t;
 	
@@ -321,6 +333,7 @@ void DrawCredits()
 	int finish_point;
 	
 	finish_point = 400 + (n_credits * 50);
+	ENDING_FRAME(1);
 	
 	draw_to.x = 384;
 	draw_to.y = 352;
@@ -532,6 +545,7 @@ void DrawPText(int t)
 {
 	int i;
 	int c;
+	ENDING_FRAME(0);
 	
 	int x, y;
 	
@@ -594,6 +608,7 @@ void DrawScrolly(int t)
 	int x, y, r;
 	
 	float bright;
+	ENDING_FRAME(2);
 	
 	if (t < 795) {
 		xp = 8192 - 320 - 3180 + (t * 4);
@@ -656,6 +671,7 @@ void DrawCircuitFlash(int t, int method)
 	static int xpos, ypos;
 	int i, j;
 	SDL_Rect from;
+	ENDING_FRAME(2);
 	
 	if (circ == NULL) {
 		circ = IMG_Load("dat/i/circuit1.png");
