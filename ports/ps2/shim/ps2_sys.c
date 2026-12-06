@@ -3,9 +3,9 @@
  * files and saves, timing, controller input and test hooks.
  *
  * The game's main() is compiled as meritous_main() and called from main()
- * once the I/O processor's drivers are running.  It keeps a 640x480 int
- * array (1.2 MB) on the stack, so the build gives the main thread a 4 MB
- * stack (_stack_size in Makefile.ps2).
+ * once the I/O processor's drivers are running.  The build gives the main
+ * thread a 4 MB stack (_stack_size in Makefile.ps2), as when the game kept
+ * a 1.2 MB array there (now on the heap).
  */
 #include <stdio.h>
 #include <stdlib.h>

@@ -454,7 +454,7 @@ int main(int argc, char **argv)
 	int i;
 	int light = 0;
 	int x, y;
-	int pulse[SCREEN_W * SCREEN_H];
+	Uint16 *pulse = NULL;   /* the title's ripple: each pixel's distance from the middle */
 	int precalc_sine[400];
 	int tick = 10000000;
 	int option = 0;
@@ -562,13 +562,6 @@ int main(int argc, char **argv)
 		precalc_sine[i] = sin((float)i / 400 * M_PI * 2)*24+24;
 	}
 
-
-	for (i = 0; i < screen->w * screen->h; i++) {
-		x = i % SCREEN_W;
-		y = i / SCREEN_W;
-
-		pulse[i] = dist(x, y, SCREEN_W / 2, SCREEN_H / 2);
-	}
 	SetGreyscalePalette();
 
 	// asceai logo
@@ -609,6 +602,21 @@ int main(int argc, char **argv)
 
 		title = IMG_Load("dat/i/title.png");
 		title_pr = IMG_Load("dat/i/title.png");
+
+		/* The ripple's distances (at most 400), made while the title is up
+		 * and freed when a game starts: play doesn't need them.  (They
+		 * were a 1.2 MB array on the stack.) */
+		pulse = malloc(SCREEN_W * SCREEN_H * sizeof(*pulse));
+		if (pulse == NULL) {
+			fprintf(stderr, "Not enough memory for the title screen.\n");
+			exit(1);
+		}
+		for (i = 0; i < SCREEN_W * SCREEN_H; i++) {
+			x = i % SCREEN_W;
+			y = i / SCREEN_W;
+
+			pulse[i] = dist(x, y, SCREEN_W / 2, SCREEN_H / 2);
+		}
 
 		while (on_title) {
 			SetTitlePalette2(ticker_tick);
@@ -739,6 +747,8 @@ int main(int argc, char **argv)
 		if (executable_running == 1) {
 			SDL_FreeSurface(title);
 			SDL_FreeSurface(title_pr);
+			free(pulse);
+			pulse = NULL;
 			if ((option == 0) && can_continue) {
 				if (DungeonPlay("SaveFile.sav") < 0) {
 					/* The save couldn't be loaded: no game to clean up. */

@@ -21,7 +21,8 @@
  * can never touch a page that is not present. */
 int _crt0_startup_flags = _CRT0_FLAG_LOCK_MEMORY;
 
-/* Meritous keeps a 640x480 int array (1.2 MB) on the stack in main(). */
+/* A 4 MB stack, as when Meritous kept a 1.2 MB array on the stack in main()
+ * (now on the heap); it still has local arrays of up to 80 KB. */
 unsigned _stklen = 4 * 1024 * 1024;
 
 #define LOG_FILE "MERITOUS.LOG"

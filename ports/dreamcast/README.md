@@ -85,7 +85,7 @@ The game uses the SDL replacement shared by all ports (`ports/common/shim/`, see
 
 Some details:
 
-- **Stack.** The game keeps a 1.2 MB array on the stack in `main()`, and KallistiOS gives its first thread 64 KB. The game's `main()` is compiled as `meritous_main()` and run in a thread with a 4 MB stack.
+- **Stack.** KallistiOS gives its first thread 64 KB, and the game has local arrays of up to 80 KB (it once kept a 1.2 MB array on the stack in `main()`, now on the heap). The game's `main()` is compiled as `meritous_main()` and run in a thread with a 4 MB stack.
 - **C standard.** The game is compiled as `gnu17`: it declares functions as `f()` and calls them with arguments, which C23, GCC 15's default, rejects.
 - **Frame pacing.** At 60 Hz each frame stays up for exactly two refreshes: a flip waits for the second vertical blank after the previous one. `SDL_Delay` sleeps through the bulk of a wait and yields for the last 12 ms, because `thd_sleep` wakes on a scheduler tick and could miss the blank.
 - **Speed.** In Flycast, the game runs at a steady 30 fps. Converting a frame takes about 6 ms of the 33 ms, and mixing about 1 ms. Blitting the map's 32×32 tiles uses `memcpy` rather than `memmove`, since newlib's SH-4 `memmove` is far slower for short, misaligned rows. In play, the heap holds about 11 MB of the 16 MB, including the 4 MB game stack and the 2 MB save baseline, and about 4 MB has never been touched.

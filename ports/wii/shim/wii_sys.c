@@ -4,8 +4,8 @@
  *
  * The screen and sound are the GameCube port's (ports/gamecube/shim), as
  * are the built-in data and timing (gc_common.c).  The game's main() is
- * compiled as meritous_main() and runs in a thread with a 4 MB stack: it
- * keeps a 640x480 int array (1.2 MB) on the stack.
+ * compiled as meritous_main() and runs in a thread with a 4 MB stack, as
+ * when it kept a 1.2 MB array there (now on the heap).
  */
 #include <stdio.h>
 #include <stdlib.h>

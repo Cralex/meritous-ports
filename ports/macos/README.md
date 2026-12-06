@@ -55,7 +55,7 @@ The game code in `src/` is unchanged; `ports/common/shim` provides SDL 1.2, and 
 Notes:
 
 - **Paths.** Retro68's C library passes paths to the File Manager unchanged, so `mac_compat.h` converts the game's Unix-style relative paths. At start-up the default directory is set to the application's folder, so the data is found however the game was opened.
-- **Stack.** The game keeps a 1.2 MB array on the stack in `main()`; the `cfrg` resource asks for a 3 MB stack.
+- **Stack.** The `cfrg` resource asks for a 3 MB stack, made for a 1.2 MB array the game once kept on the stack in `main()` (now on the heap); it still has local arrays of up to 80 KB.
 - **Sound.** As on DOS, audio is mixed on the game's own thread. `port_audio_pump()` keeps up to eight 23 ms buffers (186 ms) queued on a sound channel, each followed by a `callBackCmd` whose callback only counts finished buffers, so nothing runs at interrupt time. With four buffers (93 ms) the queue often ran dry in QEMU, where the Sound Manager takes buffers in bursts. Building the dungeon and placing its monsters take a long time without drawing anything, so the game's `rand()` is wrapped to top up the queue every 1024 calls: in QEMU, the longest gap while starting a new game fell from 447 ms to 8 ms.
 - **Tearing.** A VBL task on the screen's slot counts vertical blanks, and each frame is copied just after one, ahead of the beam. If no vertical blank arrives within 25 ms eight times in a row (QEMU's display driver never signals one), frames are copied straight away, and the log says so.
 - **Music** is read into memory and loaded with `xmp_load_module_from_memory`: libxmp's own loader calls `stat()`, which Retro68's C library doesn't implement. (All ports now load music this way.)

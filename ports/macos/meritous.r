@@ -7,7 +7,8 @@
 #include "CodeFragments.r"
 #include "MacTypes.r"
 
-/* The game keeps a 640x480 int array (1.2 MB) on the stack in main(). */
+/* A 3 MB stack, as when the game kept a 1.2 MB array on the stack in main()
+ * (now on the heap); it still has local arrays of up to 80 KB. */
 resource 'cfrg' (0) {
 	{
 		kPowerPCCFragArch, kIsCompleteCFrag, kNoVersionNum, kNoVersionNum,

@@ -4,7 +4,8 @@
  * with the Wii, are in gc_common.c.)
  *
  * The game's main() is compiled as meritous_main() and runs in a thread
- * with a 4 MB stack: it keeps a 640x480 int array (1.2 MB) on the stack.
+ * with a 4 MB stack, as when it kept a 1.2 MB array there (now on the
+ * heap); it still has local arrays of up to 80 KB.
  * The sound has a thread of its own (gc_audio.c).
  */
 #include <stdio.h>

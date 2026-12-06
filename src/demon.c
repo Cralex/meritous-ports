@@ -53,32 +53,37 @@ int sqr(int x)
 	return x*x;
 }
 
+/* A monster.  A dungeon has 10,000 or so, all made when the game starts,
+ * so fields are kept small where their range allows (68 bytes instead of
+ * 108 on a 32-bit system): rooms and room-like values in 16 bits, flags
+ * and small counts in 8.  Positions, the timer, the strength (which
+ * depends on how far the room is) and the gems (which grow with every boss
+ * beaten) stay whole. */
 struct enemy {
 	int x, y;
-	int room;
-	int lives;
-	int deaths;
+	short room;                   /* 0-2999 */
+	unsigned char lives;          /* 1-8 */
+	unsigned char deaths;         /* 0 to lives */
 	int str;
-	int curr_follow;
-	
-	int followdepth;
-	
-	int enemy_type;
-	
+	short curr_follow;            /* a room, or -1 */
+	unsigned char followdepth;    /* 4-12 */
+	unsigned char enemy_type;     /* 0-10 */
+
 	SDL_Surface *image;
-	int blit_pos;
+	unsigned short blit_pos;      /* within the sprite sheet's width */
+	unsigned char creationcost;   /* 1-6 */
+	unsigned char active;         /* 0 or 1 */
 
-	int creationcost;
-
-	int teleport_v;
-	int speed;
+	short teleport_v;             /* 0-1549 */
+	short speed;                  /* 1-10 */
 	int t;
-	int active;
-	int fire_rate;
-	
-	int last_room;
-	int p_last_room;
-	
+	short fire_rate;              /* 1-60 */
+
+	short last_room;              /* a room, or -1 */
+	short p_last_room;            /* a room, or -1 */
+	unsigned char delete_me;      /* 0 or 1 */
+	unsigned char dying;          /* 0-20 */
+
 	float move_dir;
 
 	int min_gems;
@@ -87,9 +92,6 @@ struct enemy {
 	struct enemy *next;
 	struct enemy *next_active;
 
-	int delete_me;
-	int dying;
-	
 	struct RoomConnection *m_exit;
 };
 
@@ -160,6 +162,52 @@ struct diamond *room_gems[3000] = {NULL};
 
 struct enemyloc *enemy_loc_stack[20][20] = {{NULL}};
 
+/* Monsters, and the lists of where they are, are only ever freed all
+ * together: the monsters at the end of a game (DestroyThings), the lists
+ * when the next game starts (InitEnemies).  So they're handed out from
+ * blocks of several hundred rather than allocated one at a time, which
+ * saves the allocator's overhead on each of the 10,000-odd monsters and
+ * their 20,000-odd list entries. */
+struct pool_block {
+	struct pool_block *next;
+	size_t used;
+};
+
+struct pool {
+	struct pool_block *blocks;
+	size_t item_size, per_block;
+};
+
+static struct pool enemy_pool = { NULL, sizeof(struct enemy), 256 };
+static struct pool enemyloc_pool = { NULL, sizeof(struct enemyloc), 1024 };
+
+static void *PoolAlloc(struct pool *p)
+{
+	struct pool_block *b = p->blocks;
+	if (b == NULL || b->used == p->per_block) {
+		b = malloc(sizeof(struct pool_block) + p->item_size * p->per_block);
+		if (b == NULL) {
+			fprintf(stderr, "Out of memory.\n");
+			exit(1);
+		}
+		b->next = p->blocks;
+		b->used = 0;
+		p->blocks = b;
+	}
+	return (char *)(b + 1) + p->item_size * b->used++;
+}
+
+static void PoolFreeAll(struct pool *p)
+{
+	struct pool_block *b = p->blocks, *next;
+	while (b != NULL) {
+		next = b->next;
+		free(b);
+		b = next;
+	}
+	p->blocks = NULL;
+}
+
 struct enemy *CreateEnemy(int enemy_x, int enemy_y, int enemy_room);
 struct enemy *CreateEnemyEx(int enemy_x, int enemy_y, int enemy_room, int enemy_type);
 void SCreateGem(int x, int y, int r, int v);
@@ -172,20 +220,14 @@ static void ClearRoomDistCache();
 
 void DestroyThings()
 {
-	struct enemy *ec, *ed;
 	struct bullet *bc, *bd;
 	struct diamond *dc, *dd;
 	int i;
 	
-	ec = enemy_stack;
 	bc = bullet_stack;
 	dc = gem_stack;
 	
-	while (ec) {
-		ed = ec;
-		ec = ec->next;
-		free(ed);
-	}
+	PoolFreeAll(&enemy_pool);
 	while (bc) {
 		bd = bc;
 		bc = bc->next;
@@ -295,7 +337,7 @@ void AddEnemyLoc(struct enemy *e, int x, int y)
 	x+=1;
 	y+=1;
 	next = enemy_loc_stack[x][y];
-	enemy_loc_stack[x][y] = malloc(sizeof(struct enemyloc));
+	enemy_loc_stack[x][y] = PoolAlloc(&enemyloc_pool);
 	enemy_loc_stack[x][y]->n = next;
 	enemy_loc_stack[x][y]->e = e;
 }
@@ -492,7 +534,7 @@ SDL_Surface *enemy_sprites[10];
 
 struct enemy * AllocateEnemy()
 {
-	return malloc(sizeof(struct enemy));
+	return PoolAlloc(&enemy_pool);
 }
 
 struct bullet * AllocateBullet()
@@ -540,6 +582,7 @@ struct enemy *CreateEnemyEx(int enemy_x, int enemy_y, int enemy_room, int enemy_
 	new_enemy->teleport_v = 0;
 
 	new_enemy->m_exit = NULL;
+	new_enemy->move_dir = 0;    /* set before its first wander; it was left unset */
 	
 	new_enemy->dying = 0;
 	new_enemy->delete_me = 0;
@@ -924,16 +967,11 @@ void InitEnemies()
 
 	InitEnemySprites();
 	
+	/* Free the previous game's lists; the enemies they point to are gone
+	 * already. */
+	PoolFreeAll(&enemyloc_pool);
 	for (ny = 0; ny < 20; ny++) {
 		for (nx = 0; nx < 20; nx++) {
-			/* Free the previous game's lists; the enemies they point to
-			 * are gone already. */
-			struct enemyloc *l = enemy_loc_stack[nx][ny], *ln;
-			while (l != NULL) {
-				ln = l->n;
-				free(l);
-				l = ln;
-			}
 			enemy_loc_stack[nx][ny] = NULL;
 		}
 	}
@@ -2668,4 +2706,3 @@ void CurseEnemies()
 		e = e->next;
 	}
 }
-

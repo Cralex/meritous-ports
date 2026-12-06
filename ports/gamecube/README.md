@@ -57,7 +57,7 @@ A save goes to the card that holds the previous one, else the first card with ro
 
 | File | What it does |
 |---|---|
-| `shim/gc_sys.c` | Start-up, the game's data, timing, controllers, test hooks. The game's `main()` runs in a thread with a 4 MB stack, since it keeps a 1.2 MB array on the stack. |
+| `shim/gc_sys.c` | Start-up, the game's data, timing, controllers, test hooks. The game's `main()` runs in a thread with a 4 MB stack, made for a 1.2 MB array the game once kept on the stack (now on the heap). |
 | `shim/gc_video.c` | Draws each frame with the graphics chip, as a 256-colour texture with the palette as its lookup table, copies it to one of two framebuffers, and swaps them at the vertical blank. |
 | `shim/gc_audio.c` | 16-bit stereo at 32 kHz through the audio interface's DMA, mixed in a thread of its own. |
 | `shim/gc_save.c` | Saved games on a memory card. |

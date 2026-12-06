@@ -3,8 +3,9 @@
  * controller and keyboard input, file paths and test hooks.
  *
  * The game's main() is compiled as meritous_main() and runs in a thread of
- * its own with a 4 MB stack: it keeps a 640x480 int array (1.2 MB) on the
- * stack, and KallistiOS gives its first thread only 64 KB.
+ * its own with a 4 MB stack (KallistiOS gives its first thread only 64 KB;
+ * the game has local arrays of up to 80 KB, and once kept a 1.2 MB array,
+ * now on the heap).
  */
 #include <stdio.h>
 #include <stdlib.h>
