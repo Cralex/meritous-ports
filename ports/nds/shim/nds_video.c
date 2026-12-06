@@ -335,12 +335,13 @@ static void draw_artifacts(void)
 /* Text in the game's font (font_data), as the game draws it (draw_char):
  * 255 is the colour, lower values blend it with what's beneath. */
 extern unsigned char font_data[128][8][8];
+int font_glyph(int c);                  /* levelblit.c: the glyph for a character */
 
 static void draw_string_in(u8 *buf, int x, int y, const char *s, u8 col)
 {
 	int px, py;
 	for (; *s; s++, x += 8) {
-		const unsigned char (*g)[8] = font_data[*s & 127];
+		const unsigned char (*g)[8] = font_data[font_glyph(*s)];
 		if (x < 0 || x > DS_W - 8 || y < 0 || y > DS_H - 8) continue;
 		for (py = 0; py < 8; py++) {
 			u8 *d = buf + (y + py) * DS_W + x;

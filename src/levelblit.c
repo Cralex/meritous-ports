@@ -2070,6 +2070,18 @@ void text_init()
 	fclose(font_data_file);
 }
 
+/* The font holds the 128 ASCII characters.  The credits (ending.c and the
+ * help file) spell "Goose/CÈDA" with a Latin-1 È, which, read as a signed
+ * char, indexed before the font: e with an accent is drawn as e, and any
+ * other character outside ASCII as '?'. */
+int font_glyph(int c)
+{
+	c &= 255;
+	if (c < 128) return c;
+	if (c >= 0xE8 && c <= 0xEB) return 'e';
+	return '?';
+}
+
 void draw_char(int cur_x, int cur_y, int c, Uint8 tcol)
 {
 	int px, py;
@@ -2111,7 +2123,7 @@ void draw_text(int x, int y, char *str, Uint8 tcol)
 			cur_x = x;
 			cur_y+=10;
 		} else {
-			draw_char(cur_x, cur_y, c, tcol);
+			draw_char(cur_x, cur_y, font_glyph(c), tcol);
 			cur_x+=8;
 		}
 	}
@@ -2126,7 +2138,7 @@ void draw_text_ex(int x, int y, char *str, Uint8 tcol, SDL_Surface *srf)
 	cur_y = y;
 
 	while (*str != 0) {
-		c = *(str++);
+		c = font_glyph(*(str++));
 		if (c == '\n') {
 			cur_x = x;
 			cur_y+=8;
