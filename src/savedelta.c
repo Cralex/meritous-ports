@@ -23,6 +23,12 @@
 //   copy starts relative to where the previous one ended plus the literals
 //   (signed varint), and the copy length (varint).
 //
+//   With MERITOUS_COMPACT_BASELINE (the N64, which hasn't room for 2 MB),
+//   the baseline is kept compressed instead, in pieces of BASE_CHUNK bytes
+//   compressed separately, so that any part of it can be read back; only
+//   every BASE_STRIDE-th block of it is indexed for matching.  The saves
+//   are the same.
+//
 //   This file is part of Meritous, under the GNU GPL version 3 or later.
 //
 
@@ -45,6 +51,7 @@ void DestroyThings(void);
 void FWChar(unsigned char i);
 void WriteMapData(void);
 void WriteCreatureData(void);
+void LoadingScreen(int part, float progress);
 
 /* Version 1: the dungeon was generated with the original game's checkpoint
  * tiles (legacy_checkpoints in mapgen.c); 2: with the fixed ones.  A save
@@ -63,6 +70,169 @@ static unsigned int seed;
 static unsigned char *base = NULL;
 static size_t base_len = 0, base_fill = 0;
 static unsigned long base_crc = 0;
+
+static unsigned int block_hash(const unsigned char *p);
+
+#ifndef MERITOUS_COMPACT_BASELINE
+
+#define BASE_AT(o)        base[o]
+#define BASE_CMP(o, p, n) memcmp(base + (o), (p), (n))
+#define HAVE_BASE()       (base != NULL)
+
+#else
+
+/* The baseline, compressed: piece i holds bytes i * BASE_CHUNK onwards. */
+#define BASE_CHUNK    16384
+#define BASE_STRIDE   128               /* bytes between the blocks indexed */
+#define ZHASH_BITS    14
+static unsigned char **zpiece = NULL;
+static unsigned short *zpiece_len = NULL;
+static size_t zpieces = 0, zpieces_cap = 0;
+static int zbase_ok = 0;
+static unsigned char zraw[BASE_CHUNK];  /* the piece being made */
+static size_t zraw_len = 0;
+static z_stream zc;
+
+/* Index of the blocks at every BASE_STRIDE bytes: the block's offset /
+ * BASE_STRIDE + 1 in the low 16 bits and a check on its contents in the high ones, so that
+ * a near miss doesn't cost decompressing a piece.  Kept with the baseline. */
+static unsigned int *zindex = NULL;
+
+/* Pieces decompressed, for reading the baseline back. */
+static unsigned char zcache[2][BASE_CHUNK];
+static long zcache_id[2] = { -1, -1 };
+static int zcache_next = 0;
+
+/* The piece last read, for reading on through it quickly. */
+static const unsigned char *zcur = NULL;
+static size_t zcur_start = 0, zcur_len = 0;
+
+#define HAVE_BASE()       (zbase_ok)
+
+static unsigned int block_tag(const unsigned char *p)
+{
+	unsigned int a, d, h;
+	memcpy(&a, p, 4); memcpy(&d, p + 12, 4);
+	h = (a ^ 0x5BD1E995u) * 0x2C1B3C6Du + d * 0x297A2D39u;
+	h ^= h >> 13;
+	return h & 0xFFFF;
+}
+
+static void zbase_free(void)
+{
+	size_t i;
+	for (i = 0; i < zpieces; i++) free(zpiece[i]);
+	free(zpiece);
+	free(zpiece_len);
+	zpiece = NULL;
+	zpiece_len = NULL;
+	zpieces = zpieces_cap = 0;
+	zbase_ok = 0;
+	zcache_id[0] = zcache_id[1] = -1;
+	zcur_len = 0;
+}
+
+/* Compresses the piece in zraw and indexes its blocks. */
+static void zbase_flush(void)
+{
+	static unsigned char out[BASE_CHUNK + BASE_CHUNK / 8 + 64];
+	size_t i, start = zpieces * BASE_CHUNK;
+	unsigned char *p;
+
+	if (!zbase_ok || zraw_len == 0) return;
+	base_crc = crc32(base_crc, zraw, zraw_len);
+	for (i = 0; i + BLOCK <= zraw_len; i += BASE_STRIDE) {
+		size_t n = (start + i) / BASE_STRIDE + 1;
+		if (n > 0xFFFF) { zbase_ok = 0; return; }
+		zindex[block_hash(zraw + i) & ((1u << ZHASH_BITS) - 1)] = block_tag(zraw + i) << 16 | (unsigned int)n;
+	}
+	if (deflateReset(&zc) != Z_OK) { zbase_ok = 0; return; }
+	zc.next_in = zraw;
+	zc.avail_in = zraw_len;
+	zc.next_out = out;
+	zc.avail_out = sizeof(out);
+	if (deflate(&zc, Z_FINISH) != Z_STREAM_END) { zbase_ok = 0; return; }
+	if (zpieces == zpieces_cap) {
+		size_t cap = zpieces_cap ? zpieces_cap * 2 : 64;
+		unsigned char **np = realloc(zpiece, cap * sizeof(*np));
+		unsigned short *nl;
+		if (np == NULL) { zbase_ok = 0; return; }
+		zpiece = np;
+		nl = realloc(zpiece_len, cap * sizeof(*nl));
+		if (nl == NULL) { zbase_ok = 0; return; }
+		zpiece_len = nl;
+		zpieces_cap = cap;
+	}
+	p = malloc(sizeof(out) - zc.avail_out);
+	if (p == NULL) { zbase_ok = 0; return; }
+	memcpy(p, out, sizeof(out) - zc.avail_out);
+	zpiece[zpieces] = p;
+	zpiece_len[zpieces] = (unsigned short)(sizeof(out) - zc.avail_out);
+	zpieces++;
+	zraw_len = 0;
+	/* The loading screen's last part; a dungeon serializes to about 2.1 MB. */
+	if (zpieces % 4 == 0) LoadingScreen(3, (float)(zpieces * BASE_CHUNK) / 2150000.0f > 1.0f ? 1.0f : (float)(zpieces * BASE_CHUNK) / 2150000.0f);
+}
+
+static void zbase_putc(unsigned char c)
+{
+	base_len++;
+	zraw[zraw_len++] = c;
+	if (zraw_len == BASE_CHUNK) zbase_flush();
+}
+
+/* The piece holding byte o of the baseline, decompressed. */
+static const unsigned char *zbase_piece(size_t o)
+{
+	long id = (long)(o / BASE_CHUNK);
+	int slot;
+	z_stream zd;
+
+	if (zcache_id[0] == id) return zcache[0];
+	if (zcache_id[1] == id) return zcache[1];
+	slot = zcache_next;
+	zcache_next ^= 1;
+	zcache_id[slot] = -1;
+	zcur_len = 0;                     /* it may have been this slot */
+	memset(&zd, 0, sizeof(zd));
+	if (inflateInit2(&zd, 14) != Z_OK) return NULL;
+	zd.next_in = zpiece[id];
+	zd.avail_in = zpiece_len[id];
+	zd.next_out = zcache[slot];
+	zd.avail_out = BASE_CHUNK;
+	if (inflate(&zd, Z_FINISH) != Z_STREAM_END) { inflateEnd(&zd); return NULL; }
+	inflateEnd(&zd);
+	zcache_id[slot] = id;
+	return zcache[slot];
+}
+
+static unsigned char base_at_slow(size_t o)
+{
+	const unsigned char *p = zbase_piece(o);
+	if (p == NULL) { zcur_len = 0; return 0; }
+	zcur = p;
+	zcur_start = o - o % BASE_CHUNK;
+	zcur_len = base_len - zcur_start < BASE_CHUNK ? base_len - zcur_start : BASE_CHUNK;
+	return p[o % BASE_CHUNK];
+}
+
+/* Byte o of the baseline (o < base_len); 0 if a piece won't decompress,
+ * which the save's CRC then catches. */
+static inline unsigned char BASE_AT(size_t o)
+{
+	if (o - zcur_start < zcur_len) return zcur[o - zcur_start];
+	return base_at_slow(o);
+}
+
+static int BASE_CMP(size_t o, const unsigned char *t, size_t n)
+{
+	size_t i;
+	for (i = 0; i < n; i++)
+		if (BASE_AT(o + i) != t[i]) return 1;
+	return 0;
+}
+
+#endif
 
 /* ------------------------------------------------------------------ */
 /* Baseline */
@@ -98,6 +268,42 @@ static void serialize_dungeon(void)
 
 /* Serializes the dungeon twice: once to measure it, once to fill an
  * exactly sized buffer, so the 2 MB baseline is never reallocated. */
+#ifdef MERITOUS_COMPACT_BASELINE
+/* One pass, compressing the baseline a piece at a time, quickly (level 1:
+ * the map, most of it, compresses well anyway).  The compressor needs about
+ * 130 KB while it runs (14-bit window, the pieces being 16 KB). */
+void sd_capture_baseline(void)
+{
+	zbase_free();
+	base_len = 0;
+	base_crc = crc32(0L, Z_NULL, 0);
+	zraw_len = 0;
+	if (zindex == NULL) zindex = malloc(sizeof(*zindex) << ZHASH_BITS);
+	memset(&zc, 0, sizeof(zc));
+	zbase_ok = zindex != NULL && deflateInit2(&zc, 1, Z_DEFLATED, 14, 7, Z_DEFAULT_STRATEGY) == Z_OK;
+	if (!zbase_ok) {
+		fprintf(stderr, "Not enough memory to keep the dungeon for saving.\n");
+		return;
+	}
+	memset(zindex, 0, sizeof(*zindex) << ZHASH_BITS);
+	sink = SINK_BASELINE;
+	serialize_dungeon();
+	sink = SINK_NONE;
+	zbase_flush();
+	deflateEnd(&zc);
+	if (!zbase_ok) {
+		fprintf(stderr, "Not enough memory to keep the dungeon for saving.\n");
+		zbase_free();
+		return;
+	}
+	{
+		size_t i, z = 0;
+		for (i = 0; i < zpieces; i++) z += zpiece_len[i];
+		fprintf(stderr, "baseline: %lu bytes, kept in %lu (%lu pieces); at %lu ms\n",
+		        (unsigned long)base_len, (unsigned long)z, (unsigned long)zpieces, (unsigned long)SDL_GetTicks());
+	}
+}
+#else
 void sd_capture_baseline(void)
 {
 	free(base);
@@ -118,6 +324,7 @@ void sd_capture_baseline(void)
 	sink = SINK_NONE;
 	base_crc = crc32(0L, base, base_len);
 }
+#endif
 
 /* ------------------------------------------------------------------ */
 /* Output buffer and compressor */
@@ -189,9 +396,28 @@ static int in_copy = 0;
 static size_t copy_start = 0, copy_len = 0;
 static size_t prev_end = 0;               /* baseline position after the last copy */
 static size_t enc_len = 0;
+static Uint32 sd_t0;                      /* when the save or load started, for the log */
 static unsigned long enc_crc = 0;
 static size_t enc_lits = 0, enc_ops = 0;
 static size_t lit_hist[64];          /* literal bytes by 64 KB of stream, for the log */
+
+/* CRCs are taken over CRC_BATCH bytes at a time: zlib's crc32() costs
+ * nearly as much for one byte as for many. */
+#define CRC_BATCH 256
+static unsigned char crc_buf[CRC_BATCH];
+static size_t crc_n = 0;
+
+static void crc_flush(unsigned long *crc)
+{
+	if (crc_n > 0) *crc = crc32(*crc, crc_buf, crc_n);
+	crc_n = 0;
+}
+
+static inline void crc_add(unsigned long *crc, unsigned char c)
+{
+	crc_buf[crc_n++] = c;
+	if (crc_n == CRC_BATCH) crc_flush(crc);
+}
 
 static unsigned int block_hash(const unsigned char *p)
 {
@@ -227,7 +453,7 @@ static void start_copy(size_t off)
 	copy_len = BLOCK;
 	lit_len -= BLOCK;
 	/* Literals just before the block may match the baseline too. */
-	while (lit_len > 0 && copy_start > 0 && base[copy_start - 1] == lit[lit_len - 1]) {
+	while (lit_len > 0 && copy_start > 0 && BASE_AT(copy_start - 1) == lit[lit_len - 1]) {
 		copy_start--;
 		copy_len++;
 		lit_len--;
@@ -241,23 +467,30 @@ static void try_match(void)
 	size_t e = prev_end + lit_len - BLOCK;   /* where an in-place run would continue */
 	unsigned int b;
 
-	if (e + BLOCK <= base_len && memcmp(base + e, t, BLOCK) == 0) {
+	if (e + BLOCK <= base_len && BASE_CMP(e, t, BLOCK) == 0) {
 		start_copy(e);
 		return;
 	}
+#ifdef MERITOUS_COMPACT_BASELINE
+	b = zindex[block_hash(t) & ((1u << ZHASH_BITS) - 1)];
+	if (b != 0 && (b >> 16) == block_tag(t)) {
+		size_t off = (size_t)((b & 0xFFFF) - 1) * BASE_STRIDE;
+		if (BASE_CMP(off, t, BLOCK) == 0) start_copy(off);
+	}
+#else
 	b = index_tab[block_hash(t)];
 	if (b != 0) {
 		size_t off = (size_t)(b - 1) * BLOCK;
 		if (memcmp(base + off, t, BLOCK) == 0) start_copy(off);
 	}
+#endif
 }
 
 static void encode_byte(unsigned char c)
 {
 	enc_len++;
-	enc_crc = crc32(enc_crc, &c, 1);
 	if (in_copy) {
-		if (copy_start + copy_len < base_len && base[copy_start + copy_len] == c) {
+		if (copy_start + copy_len < base_len && BASE_AT(copy_start + copy_len) == c) {
 			copy_len++;
 			return;
 		}
@@ -274,12 +507,45 @@ static void encode_byte(unsigned char c)
 	if (lit_len >= BLOCK) try_match();
 }
 
+/* The bytes being saved are gathered ENC_BUF at a time, so that their CRC
+ * is taken at once and a run copied from the baseline is followed in a
+ * tight loop: one call per byte cost more than the rest of the work on
+ * slow machines. */
+#define ENC_BUF 4096
+static unsigned char enc_buf[ENC_BUF];
+static size_t enc_buf_n = 0;
+
+static void encode_flush(void)
+{
+	size_t i = 0, n = enc_buf_n;
+
+	enc_crc = crc32(enc_crc, enc_buf, n);
+	while (i < n) {
+		if (in_copy) {
+			size_t at = copy_start + copy_len, from = i;
+			while (i < n && at < base_len && BASE_AT(at) == enc_buf[i]) { at++; i++; }
+			copy_len += i - from;
+			enc_len += i - from;
+			if (i == n) break;
+		}
+		encode_byte(enc_buf[i++]);
+	}
+	enc_buf_n = 0;
+}
+
 void sd_putc(unsigned char c)
 {
 	switch (sink) {
 		case SINK_COUNT:    base_len++; break;
+#ifdef MERITOUS_COMPACT_BASELINE
+		case SINK_BASELINE: zbase_putc(c); break;
+#else
 		case SINK_BASELINE: if (base_fill < base_len) base[base_fill++] = c; break;
-		case SINK_ENCODE:   encode_byte(c); break;
+#endif
+		case SINK_ENCODE:
+			enc_buf[enc_buf_n++] = c;
+			if (enc_buf_n == ENC_BUF) encode_flush();
+			break;
 	}
 }
 
@@ -287,16 +553,24 @@ void sd_open_write(void)
 {
 	size_t i, nblocks = base_len / BLOCK;
 
+	sd_t0 = SDL_GetTicks();
 	in_copy = 0;
 	lit_len = copy_len = copy_start = prev_end = 0;
 	enc_len = 0;
 	enc_crc = crc32(0L, Z_NULL, 0);
+	enc_buf_n = 0;
 	enc_lits = enc_ops = 0;
 	memset(lit_hist, 0, sizeof(lit_hist));
 	zout_len = 0;
 	obuf_len = 0;
 
 	memset(&zs, 0, sizeof(zs));
+#ifdef MERITOUS_COMPACT_BASELINE
+	/* The baseline's index is kept with it.  A smaller compressor (64 KB
+	 * window and hash) than the other ports'; its output reads the same. */
+	(void)i; (void)nblocks;
+	deflate_ok = HAVE_BASE() && deflateInit2(&zs, 9, Z_DEFLATED, 15, 7, Z_DEFAULT_STRATEGY) == Z_OK;
+#else
 	deflate_ok = deflateInit(&zs, 9) == Z_OK;
 	index_tab = calloc((size_t)1 << HASH_BITS, sizeof(unsigned int));
 	if (index_tab == NULL) deflate_ok = 0;
@@ -304,6 +578,7 @@ void sd_open_write(void)
 		/* Later blocks win, which is as good as any for matching. */
 		for (i = 0; i < nblocks; i++) index_tab[block_hash(base + i * BLOCK)] = (unsigned int)i + 1;
 	}
+#endif
 	sink = SINK_ENCODE;
 }
 
@@ -322,6 +597,7 @@ int sd_close_write(const char *name)
 	unsigned char *file;
 	int ret = -1;
 
+	encode_flush();
 	sink = SINK_NONE;
 	if (in_copy || lit_len > 0) {
 		if (!in_copy) { copy_start = prev_end + lit_len; copy_len = 0; }
@@ -337,12 +613,12 @@ int sd_close_write(const char *name)
 
 	{
 		int i;
-		fprintf(stderr, "save: seed %u, %lu bytes, %lu literal in %lu ops, %lu compressed; literals by 64K:",
-		        seed, (unsigned long)enc_len, (unsigned long)enc_lits, (unsigned long)enc_ops, (unsigned long)zout_len);
+		fprintf(stderr, "save: %lu ms; seed %u, %lu bytes, %lu literal in %lu ops, %lu compressed; literals by 64K:",
+		        (unsigned long)(SDL_GetTicks() - sd_t0), seed, (unsigned long)enc_len, (unsigned long)enc_lits, (unsigned long)enc_ops, (unsigned long)zout_len);
 		for (i = 0; i < 64; i++) if (lit_hist[i]) fprintf(stderr, " %d:%lu", i, (unsigned long)lit_hist[i]);
 		fprintf(stderr, "\n");
 	}
-	if (deflate_ok && base != NULL) {
+	if (deflate_ok && HAVE_BASE()) {
 		file = malloc(HEADER_LEN + zout_len);
 		if (file != NULL) {
 			memcpy(file, "MRSD", 4);
@@ -426,7 +702,7 @@ static int regenerate(unsigned int s)
 	sd_capture_baseline();
 	DestroyDungeon();
 	DestroyThings();
-	return base != NULL;
+	return HAVE_BASE();
 }
 
 static int start_decoding(unsigned long comp_len)
@@ -440,7 +716,68 @@ static int start_decoding(unsigned long comp_len)
 	prev_end = 0;
 	dec_len = 0;
 	dec_crc = crc32(0L, Z_NULL, 0);
+	crc_n = 0;
 	return 0;
+}
+
+/* The CRC of n bytes of the baseline from o, added to crc. */
+static unsigned long base_crc_range(unsigned long crc, size_t o, size_t n)
+{
+#ifdef MERITOUS_COMPACT_BASELINE
+	while (n > 0) {
+		const unsigned char *p = zbase_piece(o);
+		size_t at = o % BASE_CHUNK, k = BASE_CHUNK - at < n ? BASE_CHUNK - at : n;
+		if (p == NULL) return crc ^ 1;  /* fails the check */
+		crc = crc32(crc, p + at, k);
+		o += k;
+		n -= k;
+	}
+	zcur_len = 0;
+	return crc;
+#else
+	return crc32(crc, base + o, n);
+#endif
+}
+
+/* Decodes the save without keeping it, a copy at a time, for its CRC
+ * (dec_crc); returns how many bytes it held.  It reads as sd_getc does,
+ * stopping after dec_total bytes. */
+static size_t check_save(void)
+{
+	size_t got = 0, n;
+	long v;
+
+	while (got < dec_total) {
+		v = in_varint();
+		if (v < 0) break;
+		lit_rem = (size_t)v;
+		cpos = prev_end + lit_rem;
+		while (lit_rem > 0 && got < dec_total) {
+			v = in_byte();
+			if (v < 0) { crc_flush(&dec_crc); return got; }
+			crc_add(&dec_crc, (unsigned char)v);
+			lit_rem--;
+			got++;
+		}
+		crc_flush(&dec_crc);
+		if (got == dec_total || lit_rem > 0) break;
+		v = in_varint();
+		if (v < 0) break;
+		cpos += (v & 1) ? -((v >> 1) + 1) : (v >> 1);
+		v = in_varint();
+		if (v < 0) break;
+		copy_rem = (size_t)v;
+		prev_end = cpos + copy_rem;
+		n = copy_rem < dec_total - got ? copy_rem : dec_total - got;
+		if (cpos > base_len || n > base_len - cpos) {
+			fprintf(stderr, "load: copy outside the baseline at %lu\n", (unsigned long)cpos);
+			break;
+		}
+		dec_crc = base_crc_range(dec_crc, cpos, n);
+		got += n;
+	}
+	crc_flush(&dec_crc);
+	return got;
 }
 
 int sd_open_read(const char *name)
@@ -448,6 +785,7 @@ int sd_open_read(const char *name)
 	size_t len;
 	unsigned long want_base_len, want_base_crc, comp_len;
 
+	sd_t0 = SDL_GetTicks();
 	file_data = port_save_load(name, &len);
 	if (file_data == NULL) return -1;
 	if (len < HEADER_LEN || memcmp(file_data, "MRSD", 4) != 0 || file_data[4] < 1 || file_data[4] > SD_VERSION) {
@@ -466,7 +804,7 @@ int sd_open_read(const char *name)
 	fprintf(stderr, "load: seed %lu, regenerating the dungeon\n", get32(file_data + 8));
 	legacy_checkpoints = file_data[4] == 1;   /* kept while this game is played */
 	if (!regenerate(get32(file_data + 8))) goto fail;
-	fprintf(stderr, "load: baseline %lu bytes, CRC %s\n", (unsigned long)base_len,
+	fprintf(stderr, "load: %lu ms; baseline %lu bytes, CRC %s\n", (unsigned long)(SDL_GetTicks() - sd_t0), (unsigned long)base_len,
 	        base_crc == want_base_crc ? "matches" : "differs");
 	if (base_len != want_base_len || base_crc != want_base_crc) {
 		fprintf(stderr, "%s was saved by a different version of the game.\n", name);
@@ -478,9 +816,7 @@ int sd_open_read(const char *name)
 	 * than read as garbage.  Then start again for the real read. */
 	if (start_decoding(comp_len) != 0) goto fail;
 	{
-		size_t i;
-		for (i = 0; i < dec_total; i++)
-			if (sd_getc() < 0) break;
+		size_t i = check_save();
 		inflateEnd(&zi);
 		if (i < dec_total || dec_crc != want_crc) {
 			fprintf(stderr, "%s is damaged (%lu of %lu bytes read back).\n", name,
@@ -488,6 +824,7 @@ int sd_open_read(const char *name)
 			goto fail;
 		}
 	}
+	fprintf(stderr, "load: %lu ms; the save decodes and matches its CRC\n", (unsigned long)(SDL_GetTicks() - sd_t0));
 	if (start_decoding(comp_len) != 0) goto fail;
 	return 0;
 
@@ -502,6 +839,15 @@ int sd_getc(void)
 	unsigned char c;
 	long v;
 
+#ifdef MERITOUS_COMPACT_BASELINE
+	/* The usual case: on through a copy, in the piece last read. */
+	if (phase == 3 && copy_rem > 0 && dec_len < dec_total && cpos - zcur_start < zcur_len) {
+		c = zcur[cpos - zcur_start];
+		cpos++;
+		copy_rem--;
+		goto out;
+	}
+#endif
 	if (file_data == NULL || dec_len >= dec_total) return -1;
 	for (;;) {
 		switch (phase) {
@@ -538,7 +884,8 @@ int sd_getc(void)
 						fprintf(stderr, "load: copy outside the baseline at %lu\n", (unsigned long)cpos);
 						return -1;
 					}
-					c = base[cpos++];
+					c = BASE_AT(cpos);
+					cpos++;
 					copy_rem--;
 					goto out;
 				}
@@ -548,18 +895,19 @@ int sd_getc(void)
 	}
 out:
 	dec_len++;
-	dec_crc = crc32(dec_crc, &c, 1);
+	crc_add(&dec_crc, c);
 	return c;
 }
 
 void sd_close_read(void)
 {
 	if (file_data == NULL) return;
+	crc_flush(&dec_crc);
 	if (dec_len != dec_total || dec_crc != want_crc)
 		fprintf(stderr, "Warning: the saved game did not read back exactly (%lu of %lu bytes).\n",
 		        (unsigned long)dec_len, (unsigned long)dec_total);
 	else
-		fprintf(stderr, "load: %lu bytes read back exactly\n", (unsigned long)dec_len);
+		fprintf(stderr, "load: %lu ms; %lu bytes read back exactly\n", (unsigned long)(SDL_GetTicks() - sd_t0), (unsigned long)dec_len);
 	inflateEnd(&zi);
 	free(file_data);
 	file_data = NULL;

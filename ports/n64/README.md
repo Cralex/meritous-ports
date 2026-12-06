@@ -1,8 +1,8 @@
 # Meritous for the Nintendo 64
 
-This directory holds the N64 port of Meritous, built with [libdragon](https://github.com/DragonMinded/libdragon). The game and its data are one ROM, `meritous.z64`. It needs the Expansion Pak.
+This directory holds the N64 port of Meritous, built with [libdragon](https://github.com/DragonMinded/libdragon). The game and its data are one ROM, `meritous.z64`. It needs the Expansion Pak, and saves in 128 KB of cartridge SRAM.
 
-**Status:** a prototype. In ares it plays at the game's full speed (30 frames a second) with sound. It can't save yet. It hasn't been tried on a real N64.
+**Status:** experimental. In ares it plays at the game's full speed (30 frames a second) with sound, and saves and continues. It hasn't been tried on a real N64 or a flash cartridge.
 
 ## Building
 
@@ -18,7 +18,7 @@ The image is libdragon's toolchain image ([`ghcr.io/anacierdem/libdragon`](https
 ## Running
 
 - **ares:** `ports/n64/test/run.sh` opens the ROM in [ares](https://ares-emu.net) with the Expansion Pak, without changing your ares settings. Or choose Load > Nintendo 64 in ares, with the Expansion Pak turned on in its settings.
-- **An N64:** with the Expansion Pak in, run `meritous.z64` from a flash cartridge.
+- **An N64:** with the Expansion Pak in, run `meritous.z64` from a flash cartridge that provides 128 KB of SRAM, such as the SummerCart64 or an EverDrive 64 (the ROM's header asks for it; see [Saving](#saving)).
 
 Without the Expansion Pak, the game says it needs one and stops.
 
@@ -38,20 +38,39 @@ Any controller port works. With no controller plugged in, the game pauses and as
 
 ## Memory
 
-The N64 has 4 MB of RAM, or 8 MB with the Expansion Pak. In play, the heap holds about 5.9 MB, most of it the dungeon's map and its 10,000 or so monsters. The program takes 840 KB and the stack 256 KB, which leaves about 870 KB never used. The game's data stays on the cartridge (libdragon's DragonFS) and is read when the game opens a file, so only what the game has loaded takes memory.
+The N64 has 4 MB of RAM, or 8 MB with the Expansion Pak. In play, the heap holds about 6.3 MB: the dungeon's map and its 10,000 or so monsters, and 360 KB for the dungeon as it was generated, kept for saving. The program takes 930 KB and the stack 256 KB, which leaves about 640 KB never used. The game's data stays on the cartridge (libdragon's DragonFS) and is read when the game opens a file, so only what the game has loaded takes memory.
 
 Two changes to the shared game code make it fit: the title screen's ripple table moved from the stack to the heap, and monster records are smaller and allocated in blocks (see [the ports README](../README.md)).
 
-Saving needs more: a compact save keeps a copy of the new dungeon to compare against (the baseline), which doesn't fit beside the game. Saving to a Controller Pak or the cartridge is still to do.
+## Saving
+
+Games are saved in the cartridge's battery-backed SRAM. The ROM's header asks for 128 KB (the "SRAM 1Mbit" save type of the homebrew header that `ed64romconfig` writes), which flash cartridges and ares provide. At start-up the game checks that all 128 KB is there: it writes to four places and reads them back, then restores them, since a cartridge with less SRAM repeats it. Without it, the title screen says the game can't be saved, and a save point says so too.
+
+The SRAM holds two slots of 64 KB. A save goes in the slot that doesn't hold the newest one, data first and header last, so switching off while saving leaves the previous save. Each slot's header holds "MRTS", a sequence number, the save's length and its CRC-32. Continue loads the newest slot whose data matches its CRC.
+
+The saves are in the compact format made for the Dreamcast's VMU (`MERITOUS_COMPACT_SAVE`, `src/savedelta.c`; see [the Dreamcast README](../dreamcast/README.md#saving)): the dungeon is generated from a seed, and a save holds only how the game differs from it. A save is under 1 KB in a new game, about 19 KB late in a typical one, and about 56 KB in an extreme one, which still fits a slot.
+
+The other ports keep the new dungeon's serialized form (the baseline, 2.1 MB) in RAM to compare saves against. The N64 hasn't room for it, so it keeps it compressed (`MERITOUS_COMPACT_BASELINE`): in 16 KB pieces compressed separately with zlib, about 360 KB in all, which a save or a load decompresses as it goes. Only every 128th byte of it is indexed for matching (a 64 KB index instead of 512 KB). The saves are the same as the other ports'.
+
+This costs time on the N64's CPU:
+
+| | Time |
+|---|---|
+| Keeping a new dungeon, after generating it | about 5 s (the loading bar's last quarter) |
+| Saving | about 4 s |
+| Continuing: generating the dungeon again and keeping it | about 11 s |
+| Continuing: checking the save | about 1 s |
+| Continuing: loading it | about 7 s |
 
 ## How the port works
 
 | File | What it does |
 |---|---|
 | `shim/n64_sys.c` | Start-up (the Expansion Pak check), the game's data, timing, controllers, the prompts' button names, test hooks |
+| `shim/n64_save.c` | Saved games in the cartridge's SRAM |
 | `shim/n64_video.c` | The screen: the RDP converts each frame to the display's colours and draws the map |
 | `shim/n64_audio.c` | Sound through libdragon's audio buffers, mixed on the game's thread |
-| `shim/n64_compat.h` | Included ahead of the game's and the common shim's sources: sends `fopen()` to the cartridge's file system, and makes `gzopen()` say there's no saving |
+| `shim/n64_compat.h` | Included ahead of the game's and the common shim's sources: sends `fopen()` to the cartridge's file system |
 | `helpfile.txt` | The help file, naming the N64 controller's buttons |
 | `Dockerfile`, `build.sh` | The build environment |
 | `test/run.sh` | The ares test runner |
@@ -86,6 +105,10 @@ Commands for the N64:
 | `<ms> a` | Log how often the sound ran dry, and the loudest sample since the last `a` |
 | `<ms> p` | Log where the time went since the last `p`: screen updates, waiting, the game, and the sound mixing within those |
 | `<ms> r 1` / `<ms> r 0` | Start or stop checking each frame's map, drawn by the RDP, against a CPU redraw; `r 0` logs the result |
+| `<ms> z <seed>` | The next new game's dungeon is generated from this seed |
+| `<ms> w` | Save the game, as at a save point. Only in play: during loading it saves a half-built dungeon and crashes |
+
+ares writes the SRAM to a file beside the ROM (`build-n64/meritous-test.ram`) only when it closes normally, not when `run.sh` stops it, so a test that saves and continues does both in one run (quit to the title screen with Escape, confirm, and choose Continue). Delete the file to start a test without a save.
 
 ## Tested
 
@@ -94,5 +117,6 @@ In ares v148 on macOS, by script:
 - The map drawn by the RDP matched a CPU redraw in every frame checked, including frames with an odd scroll.
 - The framebuffer on display matched the frame through the palette, with black margins.
 - Without the Expansion Pak, the message.
+- Saving, then quitting to the title screen and continuing: the save (138 bytes) loads, its CRC matches, and the game reads it back exactly. Without SRAM, or with only 32 KB (both by changing the save type in the ROM's header), the check finds no 128 KB and the game doesn't save.
 
-Not yet tested: a real N64, the controllers themselves (the scripts press keys), and PAL.
+Not yet tested: a real N64 or flash cartridge, a save kept across closing ares (it writes the SRAM file when it closes normally), large saves late in a game, the controllers themselves (the scripts press keys), and PAL.

@@ -7,8 +7,8 @@
  * needs.  The game's data stays on the cartridge (libdragon's DragonFS) and
  * is read when the game opens a file, so only what the game has loaded
  * takes memory.  There are no threads: the game runs as libdragon's main
- * program and the sound is mixed on it (port_audio_pump).  The prototype
- * can't save.
+ * program and the sound is mixed on it (port_audio_pump).  Saved games are
+ * in n64_save.c.
  *
  * libdragon's log (stderr) goes to the IS-Viewer, which emulators such as
  * ares print.
@@ -27,6 +27,7 @@
 #include "port.h"
 #include "n64.h"
 #include "keynames.h"
+#include "savedelta.h"
 
 #define SCRIPT     "TEST.TXT"
 #define STACK_SIZE (256 * 1024)        /* set in ports/n64/Dockerfile */
@@ -37,7 +38,8 @@ int meritous_main(int argc, char **argv);
 int n64_test_mode = 0;
 
 /* ------------------------------------------------------------------ */
-/* Files: the game's data from the cartridge.  Nothing can be written. */
+/* Files: the game's data from the cartridge.  Nothing can be written;
+ * saved games go in the cartridge's SRAM (n64_save.c). */
 
 static int rom_path(const char *path, char *buf, size_t size)
 {
@@ -60,39 +62,6 @@ FILE *n64_fopen(const char *path, const char *mode)
 		return NULL;
 	}
 	return fopen(buf, mode);
-}
-
-/* For the title screen (MERITOUS_SAVE_WARNING). */
-const char *port_save_warning(int *changed)
-{
-	*changed = 0;
-	return "This N64 prototype can't save games yet.";
-}
-
-/* Game functions used for the notice */
-void DrawRect(int x, int y, int w, int h, unsigned char c);
-void draw_text(int x, int y, char *str, Uint8 tcol);
-void VideoUpdate(void);
-
-/* A save the game tries to write: a notice for three seconds instead. */
-gzFile n64_gzopen(const char *path, const char *mode)
-{
-	(void)path;
-	if (strchr(mode, 'w')) {
-		SDL_Event e;
-		int i;
-		DrawRect(194, 210, 252, 60, 80);
-		DrawRect(196, 212, 248, 56, 20);
-		draw_text(320 - 25 * 4, 224, "This prototype can't save:", 255);
-		draw_text(320 - 23 * 4, 244, "the game was not saved.", 200);
-		VideoUpdate();
-		for (i = 0; i < 60; i++) {
-			SDL_Delay(50);
-			while (SDL_PollEvent(&e)) { }
-		}
-		fprintf(stderr, "meritous: a save was asked for; the prototype can't save\n");
-	}
-	return NULL;
 }
 
 /* ------------------------------------------------------------------ */
@@ -272,7 +241,8 @@ extern int total_enemies, killed_enemies, total_gems;
 
 /* 'm': memory, and the monsters and gems.  'a': sound buffers that ran
  * dry, and the loudest sample since the last 'a'.  'p': where the time
- * went since the last 'p'. */
+ * went since the last 'p'.  'r': the RDP's map check.  'z': the next new
+ * game's seed.  'w': save the game (in play only). */
 void port_test_command(char cmd, int arg)
 {
 	(void)arg;
@@ -292,6 +262,11 @@ void port_test_command(char cmd, int arg)
 		fprintf(stderr, "monsters: %d (%d killed); gems lying: %d\n", total_enemies, killed_enemies, total_gems);
 	}
 	if (cmd == 'r') n64_hw_verify(arg);
+	if (cmd == 'z') sd_test_seed((unsigned int)arg);   /* the next new game's seed */
+	if (cmd == 'w') {                /* save, as at a save point (in play only) */
+		void DoSaveGame(void);
+		DoSaveGame();
+	}
 	if (cmd == 'p') {
 		static uint64_t since = 0;
 		uint64_t now = get_ticks(), all = now - since;

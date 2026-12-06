@@ -202,7 +202,10 @@ These tiles use their own supply of PSI to record your current
 state, allowing you to come back to the Dome if you decide to leave
 for a while. They do this upon activation with the B button.
 
-This N64 version is a prototype and can't save games yet.
+Your progress is saved in the cartridge's save memory, which keeps
+your last two saves, so a save interrupted by switching off leaves
+the previous one. Saving takes a few seconds. Continuing a saved game
+takes longer, as the Dome is built again from scratch.
 
 ?circuit?Your PSI Circuit and You
 

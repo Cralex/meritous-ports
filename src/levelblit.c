@@ -848,6 +848,11 @@ void LoadingScreen(int part, float progress)
 
 	if (game_load) t_parts = 5.0;
 	else t_parts = 3.0;
+#ifdef MERITOUS_COMPACT_BASELINE
+	/* A new dungeon is then kept for saving, which takes a while (part 3,
+	 * from savedelta.c). */
+	if (!game_load) t_parts = 4.0;
+#endif
 
 	ProgressBarScreen(part, progress, "Loading... please wait", t_parts);
 	ClearInput();

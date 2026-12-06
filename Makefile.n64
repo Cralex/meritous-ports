@@ -1,6 +1,6 @@
 #
 #   Makefile.n64 - build Meritous for the Nintendo 64 (with the Expansion
-#   Pak) with libdragon.  A prototype: no saving yet.
+#   Pak) with libdragon.
 #
 #   make -f Makefile.n64          builds build-n64/meritous.z64
 #   make -f Makefile.n64 test-z64 TEST_SCRIPT=path/to/TEST.TXT
@@ -35,25 +35,28 @@ CFLAGS_BASE = $(filter-out -Werror -ftrivial-auto-var-init=pattern,$(N64_CFLAGS)
 # MERITOUS_PORT_KEYNAMES: prompts name the N64 controller's buttons
 # (port_key_text in n64_sys.c).  MERITOUS_DREAMCAST_BUTTONS: Start on the
 # title screen selects the option, as on the other consoles.
-# MERITOUS_SAVE_WARNING: the title screen says there's no saving.
+# MERITOUS_SAVE_WARNING: the title screen says when there's no save memory.
+# MERITOUS_COMPACT_SAVE: saves in the compact format (src/savedelta.c),
+# with the new dungeon kept compressed (MERITOUS_COMPACT_BASELINE).
 # MERITOUS_CONTROLLER_WARNING: the game pauses while no controller is
 # plugged in.  MERITOUS_PORT_HWBLIT, PORT_HWBLIT: the RDP draws the map
 # (port_hw_begin in n64_video.c).
 CFLAGS_GAME = $(CFLAGS_BASE) -w -I$(C)/shim -I$(TP)/zlib -include $(N64)/shim/n64_compat.h \
               -DMERITOUS_PORT_KEYNAMES -DMERITOUS_DREAMCAST_BUTTONS -DMERITOUS_SAVE_WARNING \
-              -DMERITOUS_CONTROLLER_WARNING -DMERITOUS_PORT_HWBLIT
+              -DMERITOUS_CONTROLLER_WARNING -DMERITOUS_PORT_HWBLIT \
+              -DMERITOUS_COMPACT_SAVE -DMERITOUS_COMPACT_BASELINE
 CFLAGS_COMMON = $(CFLAGS_BASE) -Wno-unused-function -I$(C)/shim -I$(TP)/stb -I$(TP)/zlib \
               -I$(TP)/libxmp-lite/include/libxmp-lite -DLIBXMP_STATIC -include $(N64)/shim/n64_compat.h \
               -DPORT_HWBLIT
 CFLAGS_SHIM = $(CFLAGS_BASE) -I$(C)/shim -I$(N64)/shim -I$(TP)/stb -I$(TP)/zlib -Isrc \
-              -DMERITOUS_PORT_KEYNAMES -DPORT_HWBLIT
+              -DMERITOUS_PORT_KEYNAMES -DPORT_HWBLIT -DMERITOUS_COMPACT_SAVE
 CFLAGS_XMP  = $(CFLAGS_BASE) -w -DLIBXMP_CORE_PLAYER -DLIBXMP_CORE_DISABLE_IT \
               -DLIBXMP_STATIC -I$(TP)/libxmp-lite/include/libxmp-lite -I$(TP)/libxmp-lite/src
 CFLAGS_ZLIB = $(CFLAGS_BASE) -w -DHAVE_UNISTD_H
 
-GAME_SRC   = levelblit mapgen demon gamemap tiles save help audio boss ending gamepad
+GAME_SRC   = levelblit mapgen demon gamemap tiles save help audio boss ending gamepad savedelta
 COMMON_SRC = events surface mixer image test
-SHIM_SRC   = n64_sys n64_video n64_audio
+SHIM_SRC   = n64_sys n64_video n64_audio n64_save
 XMP_SRC    = virtual format period player read_event misc dataio lfo scan control \
              filter effects flow mixer mix_all load_helpers load filetype hio smix \
              memio rng loaders/common loaders/sample loaders/xm_load \
@@ -77,11 +80,11 @@ DATA_FILES = $(filter-out dat/d/helpfile.txt,$(shell find dat -type f | sort))
 all: $(B)/meritous.z64
 
 # The game's main() becomes meritous_main(), called by n64_sys.c.
-$(B)/game/levelblit.o: src/levelblit.c $(N64)/shim/n64_compat.h src/keynames.h src/save.h
+$(B)/game/levelblit.o: src/levelblit.c $(N64)/shim/n64_compat.h src/keynames.h src/save.h src/savedelta.h
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_GAME) -Dmain=meritous_main -c -o $@ $<
 
-$(B)/game/%.o: src/%.c $(N64)/shim/n64_compat.h src/keynames.h
+$(B)/game/%.o: src/%.c $(N64)/shim/n64_compat.h src/keynames.h src/savedelta.h
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_GAME) -c -o $@ $<
 
@@ -89,7 +92,7 @@ $(B)/common/%.o: $(C)/shim/%.c $(SHIM_HDR)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_COMMON) -c -o $@ $<
 
-$(B)/shim/%.o: $(N64)/shim/%.c $(SHIM_HDR) src/keynames.h
+$(B)/shim/%.o: $(N64)/shim/%.c $(SHIM_HDR) src/keynames.h src/savedelta.h
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_SHIM) -c -o $@ $<
 
@@ -115,7 +118,8 @@ define LINK
 endef
 
 # A ROM: the program (compressed), its symbols (for crash reports) and the
-# data, as n64.mk's %.z64 rule makes them.
+# data, as n64.mk's %.z64 rule makes them.  Its header asks for 128 KB of
+# SRAM, for the saves (n64_save.c).
 define ROM
 	$(N64_SYM) $(1) $(1).sym
 	cp $(1) $(1).stripped
@@ -123,6 +127,7 @@ define ROM
 	$(N64_ELFCOMPRESS) -o $(dir $(1)) -c 1 $(1).stripped
 	rm -f $(3)
 	$(N64_TOOL) --title "Meritous" --toc --output $(3) --align 256 $(1).stripped --align 8 $(1).sym --align 16 $(2)
+	$(N64_ED64ROMCONFIG) --savetype sram1m $(3)
 endef
 
 # The DragonFS image's files, gathered in a folder.

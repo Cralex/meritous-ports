@@ -10,16 +10,17 @@ This directory holds ports of Meritous to systems that have no SDL 1.2:
 | Nintendo GameCube (devkitPPC, libogc) | [`gamecube/`](gamecube/README.md) | `ports/gamecube/build.sh` | `build-gc/meritous.dol` |
 | Nintendo Wii (devkitPPC, libogc) | [`wii/`](wii/README.md) | `ports/wii/build.sh` | `build-wii/meritous-wii.zip` |
 | Sony PlayStation 2 (ps2sdk, gsKit), experimental | [`ps2/`](ps2/README.md) | `ports/ps2/build.sh` | `build-ps2/meritous.elf` |
-| Nintendo 64 with the Expansion Pak (libdragon), prototype without saving | [`n64/`](n64/README.md) | `ports/n64/build.sh` | `build-n64/meritous.z64` |
+| Nintendo 64 with the Expansion Pak (libdragon), experimental | [`n64/`](n64/README.md) | `ports/n64/build.sh` | `build-n64/meritous.z64` |
 
 The game code in `src/` is shared with the original SDL version. It still calls SDL 1.2, SDL_image, SDL_mixer and zlib; each port supplies those calls. The changes to it are:
 
 - Data file names shortened to 8.3 (see [the DOS README](dos/README.md#83-file-names)).
-- Compact saved games (`savedelta.c`), compiled in only with `MERITOUS_COMPACT_SAVE`, as on the Dreamcast and GameCube. Other builds save as before. See [the Dreamcast README](dreamcast/README.md#saving).
+- Compact saved games (`savedelta.c`), compiled in only with `MERITOUS_COMPACT_SAVE`, as on the Dreamcast, GameCube and N64. Other builds save as before. See [the Dreamcast README](dreamcast/README.md#saving). With `MERITOUS_COMPACT_BASELINE` (the N64), the new dungeon it compares saves against is kept compressed; see [the N64 README](n64/README.md#saving).
 - Prompts that name keys come from `keynames.h`, so a build can name gamepad buttons instead (`MERITOUS_DREAMCAST_BUTTONS`), or ask the port for the buttons of the controller in use (`MERITOUS_PORT_KEYNAMES`, on the Wii and PS2). The prompts pass the names as `%s` arguments. Other builds show the original text.
 - On the consoles, the title screen says when the game can't be saved, and offers Continue as soon as a card with a save goes in (`MERITOUS_SAVE_WARNING`, `port_save_warning`); and the game pauses while no controller is connected (`MERITOUS_CONTROLLER_WARNING`, `port_controller_warning`). Other builds are unchanged.
 - Less memory, for the N64: the title screen's ripple table (1.2 MB) moved from the stack to the heap, made only while the title is up; monster records shrank from 108 bytes to 68, allocated in blocks (about 600 KB less in play); and a monster's `move_dir` is set when it's created (it was left unset until its first wander).
 - Loading and saving screens redraw the bar at most every 100 ms, as in the GCW Zero port ([zear/meritous](https://github.com/zear/meritous)); they redrew for every hundred rooms or monsters, which on slow machines took longer than the work.
+- The help screen draws only the visible edges of its box's nested rectangles, and moves its cursor every 30 ms whatever the drawing took. On the N64, filling all seven rectangles took longer than everything else, so the cursor moved about six times slower than on a PC.
 - A port can draw the map with its graphics chip (`MERITOUS_PORT_HWBLIT`; `port_hw_begin` and `port_hw_end` around `DrawLevel`'s work), as the N64 does.
 - Fixes for problems that matter on a 16 MB machine, or when a dungeon is generated again from its seed. Each new game leaked the room connections of failed generation attempts (about 250 KB), reloaded the monster sprites, and dropped the previous game's enemy-location lists. The room-distance cache was never cleared, so it kept growing, and later games in a session used distances from earlier dungeons. The "place of power" search started from the previous dungeon's room.
 - The checkpoint map (when teleporting) read `rooms[-1]` for every square outside a room, and when no checkpoint was in view it treated those squares as the selected checkpoint, so on some builds the empty background flashed. It now skips squares outside rooms. The screen drawing also read `rooms[-1]` there (`GetVisited`), with no visible effect; it no longer does.
@@ -48,7 +49,7 @@ ports/
 │   ├── shim/          PS2 backend: gsKit, audsrv, DualShock, memory card
 │   └── test/          PCSX2 test runner
 ├── n64/
-│   ├── shim/          N64 backend: RDP, audio buffers, controllers
+│   ├── shim/          N64 backend: RDP, audio buffers, controllers, SRAM saves
 │   └── test/          ares test runner
 └── macos/
     ├── shim/          classic Mac OS backend: screen memory, Sound Manager, keyboard
