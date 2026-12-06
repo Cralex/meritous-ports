@@ -808,8 +808,20 @@ void DrawMeter(int x, int y, int n)
 	SDL_BlitSurface(meter, &drawfrom, screen, &drawto);
 }
 
+#define PROGRESS_MS 100
 void ProgressBarScreen(int part, float progress, char *message, float t_parts)
 {
+	/* The bar is redrawn at most every PROGRESS_MS, as the GCW Zero port
+	 * does: each redraw is a whole frame, which on slow machines (the N64,
+	 * DOS) took longer than the work it reported.  The first screen of a
+	 * load or a save is always drawn. */
+	static Uint32 last_shown = 0;
+	Uint32 now = SDL_GetTicks();
+	if (!(part == 0 && progress == 0) && now - last_shown < PROGRESS_MS) {
+		DummyEventPoll();
+		return;
+	}
+	last_shown = now;
 #ifdef MERITOUS_PORT_HUD
 	/* A port can show a progress screen (loading, saving) differently from
 	 * the play it may interrupt. */
