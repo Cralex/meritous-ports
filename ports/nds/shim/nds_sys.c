@@ -451,17 +451,10 @@ const char *port_test_script(void)
 /* The heap's bounds, set by calico's start-up code. */
 extern char *fake_heap_start, *fake_heap_end;
 
-/* 'm': memory.  'p': where the time went since the last 'p'.  'e <shield>':
- * in play, go to the ending, as when the last boss is beaten; a shield of
- * 30 gives the best ending. */
-extern int show_ending, player_shield;
-
+/* 'm': memory.  'p': where the time went since the last 'p'. */
 void port_test_command(char cmd, int arg)
 {
-	if (cmd == 'e') {
-		player_shield = arg;
-		show_ending = 1;
-	}
+	(void)arg;
 	if (cmd == 'm') {
 		struct mallinfo mi = mallinfo();
 		char *brk = sbrk(0);

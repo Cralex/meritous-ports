@@ -97,6 +97,7 @@ Every port can run a script of timed commands, so it can be checked in an emulat
 | `<ms> s` | Save the screen as `SHOTnn.BMP`, with the palette on display |
 | `<ms> v` | Compare the picture on display with the frame and log how many pixels differ |
 | `<ms> f` | Log the frames shown so far and a histogram of the intervals between them since the last `f` |
+| `<ms> e <shield>` | In play, go to the ending, as when the last boss is beaten. A shield of 30 gives the best ending, anything lower the normal one |
 | `<ms> q` | Quit |
 
 Other commands are specific to a backend and described in its README. Dungeon generation takes a different time on every run, so leave a generous gap between starting a new game and the first move.

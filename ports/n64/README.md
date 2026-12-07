@@ -124,6 +124,7 @@ In ares v148 on macOS, by script:
 - The map drawn by the RDP matched a CPU redraw in every frame checked, including frames with an odd scroll.
 - The framebuffer on display matched the frame through the palette, with black margins.
 - Without the Expansion Pak, the message.
+- The normal ending (with the `e` command): the fly-over with the circuit's flashes, the story's text, the credits and the last picture; and a new game after it.
 - Saving, then quitting to the title screen and continuing, on SRAM and on FlashRAM: the save (138 bytes) loads, its CRC matches, and the game reads it back exactly. Three saves in a row go to alternate slots, and Continue loads the third. Without SRAM, or with only 32 KB (both by changing the save type in the ROM's header), the check finds no 128 KB and the game doesn't save.
 
 Not yet tested: a real N64 or flash cartridge, FlashRAM with ares's newer emulation (after v148, which models the chips' timing and their erasing; v148's erases only 128 bytes, and starts an erase or a write on the 0xD2 command, which the game also sends), a save kept across closing ares (it writes the SRAM file when it closes normally), large saves late in a game, the controllers themselves (the scripts press keys), and PAL.

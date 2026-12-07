@@ -61,7 +61,6 @@ Commands for the DSi:
 |---|---|
 | `<ms> m` | Log the memory in use |
 | `<ms> p` | Log where the time went since the last `p` |
-| `<ms> e <shield>` | In play, go to the ending, as when the last boss is beaten. A shield of 30 gives the best ending, anything lower the normal one |
 
 ## Tested
 
@@ -70,6 +69,6 @@ In melonDS 1.1 in DSi mode, by script:
 - **The default build:** with both on a DLDI card, both play from it. Without a card, the game plays without music and says it can't save.
 - **Saving:** a save point writes `fat:/meritous/SaveFile.sav` on a DLDI card.
 - **DS mode:** the game stops at start-up. The test checked the log, not the message on the screen.
-- **Both endings** (with the `e` command): the story's text over both screens, fading in, and the credits on the bottom screen.
+- **Both endings** (with the `e` command; see [scripted testing](../README.md#scripted-testing)): the story's text over both screens, fading in, and the credits on the bottom screen.
 
 Not yet tested: a real DSi or 3DS, the DSi's own SD card, and continuing from a save on the card. melonDS copies a DLDI card back to its folder only when it closes normally, which a test doesn't do.

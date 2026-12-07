@@ -8,6 +8,8 @@
  *     <ms> s            save the screen as SHOTnn.BMP (displayed palette)
  *     <ms> v            compare video memory with the frame, report to the log
  *     <ms> f            report the frames shown so far and their intervals
+ *     <ms> e <shield>   in play, go to the ending, as when the last boss is
+ *                       beaten (a shield of 30 gives the best ending)
  *     <ms> q            exit the game
  * where <ms> is the time since start-up.  Lines must be in time order.
  * Other commands go to the backend (port_test_command).  Without a script
@@ -75,6 +77,10 @@ int port_test_poll(SDL_Event *e)
 				port_frame_hist[i] = 0;
 			}
 			fprintf(stderr, "\n");
+		} else if (cmd == 'e') {
+			extern int show_ending, player_shield;
+			player_shield = key;
+			show_ending = 1;
 		} else if (cmd == 'q') {
 			exit(0);
 		} else {
