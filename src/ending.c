@@ -306,19 +306,19 @@ char *credits[] = {
 	"Beta testing:               Quasar",
 	"Beta testing:               Terryn",
 	"Beta testing:               Wervyn",
-	 "\"Ambient Light\"       Vogue of Triton",
-	 "\"Battle of Ragnarok\"  Frostbite",
-	 "\"Dragon Cave\"         TICAZ",
-	 " cavern.xm             Unknown",
-	 "\"Caverns Boss\"        Alexis Janson",
-	 "\"Forest Boss\"         Alexis Janson",
-	 "\"Catacombs Boss\"      Alexis Janson",
-	 "\"Fear 2\"              Mick Rippon",
-	 "\"The Final Battle\"    Goose/CÈDA & iNVASiON",
-	 "\"Ice Frontier\"        Skaven/FC",
-	 "\"KnarkLoader 1.0\"     Rapacious",
-	 "\"RPG-Battle\"          Cyn",
-	 "\"Metallic Forest\"     Joseph Fox"
+	 "\"Ambient Light\"             Vogue of Triton",
+	 "\"Battle of Ragnarok\"        Frostbite",
+	 "\"Dragon Cave\"               TICAZ",
+	 " cavern.xm                  Unknown",
+	 "\"Caverns Boss\"              Alexis Janson",
+	 "\"Forest Boss\"               Alexis Janson",
+	 "\"Catacombs Boss\"            Alexis Janson",
+	 "\"Fear 2\"                    Mick Rippon",
+	 "\"The Final Battle\"          Goose/CÈDA & iNVASiON",
+	 "\"Ice Frontier\"              Skaven/FC",
+	 "\"KnarkLoader 1.0\"           Rapacious",
+	 "\"RPG-Battle\"                Cyn",
+	 "\"Metallic Forest\"           Joseph Fox"
 };
 
 void DrawCredits()
