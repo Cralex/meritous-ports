@@ -40,6 +40,8 @@ Any controller port works. With no controller plugged in, the game pauses and as
 
 The N64 has 4 MB of RAM, or 8 MB with the Expansion Pak. In play, the heap holds about 6.3 MB: the dungeon's map and its 10,000 or so monsters, and 360 KB for the dungeon as it was generated, kept for saving. The program takes 930 KB and the stack 256 KB, which leaves about 640 KB never used. The game's data stays on the cartridge (libdragon's DragonFS) and is read when the game opens a file, so only what the game has loaded takes memory.
 
+The ending needs room for its pictures, among them a 1280x960 circuit (1.2 MB). Before it starts, the game frees the monsters and the dungeon kept for saving, about 1.3 MB, but in pieces: no 1.2 MB block is free. So the circuit is kept as 960 rows in blocks of their own (`MERITOUS_ENDING_LOW_MEMORY`), decoded once before the ending starts (about 1.5 s), and each flash copies the 640x480 part it shows. The ending's pictures are freed when it ends, so a new game afterwards has the memory it had before.
+
 Two changes to the shared game code make it fit: the title screen's ripple table moved from the stack to the heap, and monster records are smaller and allocated in blocks (see [the ports README](../README.md)).
 
 ## Saving
@@ -106,7 +108,7 @@ Commands for the N64:
 
 | Line | Action |
 |---|---|
-| `<ms> m` | Log the memory in use (program, heap, deepest stack), the monsters and the gems lying around |
+| `<ms> m` | Log the memory in use (program, heap, deepest stack), the largest block free, the monsters and the gems lying around |
 | `<ms> a` | Log how often the sound ran dry, and the loudest sample since the last `a` |
 | `<ms> p` | Log where the time went since the last `p`: screen updates, waiting, the game, and the sound mixing within those |
 | `<ms> r 1` / `<ms> r 0` | Start or stop checking each frame's map, drawn by the RDP, against a CPU redraw; `r 0` logs the result |

@@ -260,6 +260,15 @@ void port_test_command(char cmd, int arg)
 		        (int)((uint32_t *)(stack_bottom + STACK_SIZE / 4) - p) * 4 / 1024, STACK_SIZE / 1024,
 		        get_memory_size() / 1024);
 		fprintf(stderr, "monsters: %d (%d killed); gems lying: %d\n", total_enemies, killed_enemies, total_gems);
+		{                            /* the largest block malloc() can give, to 16 KB */
+			size_t lo = 0, hi = 8u << 20;
+			while (hi - lo > 16384) {
+				size_t mid = (lo + hi) / 2;
+				void *q = malloc(mid);
+				if (q != NULL) { free(q); lo = mid; } else hi = mid;
+			}
+			fprintf(stderr, "memory: the largest free block is about %lu KB\n", (unsigned long)lo / 1024);
+		}
 	}
 	if (cmd == 'r') n64_hw_verify(arg);
 	if (cmd == 'z') sd_test_seed((unsigned int)arg);   /* the next new game's seed */

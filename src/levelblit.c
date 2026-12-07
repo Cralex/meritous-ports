@@ -1479,6 +1479,13 @@ int DungeonPlay(char *fname)
 
 	if (show_ending) {
 		show_ending = 0;
+		/* The ending draws only the map: the monsters, and the dungeon kept
+		 * for saving, give their memory to its pictures (the circuit is
+		 * 1280x960).  On the N64 there's no room for both. */
+		DestroyThings();
+#ifdef MERITOUS_COMPACT_SAVE
+		sd_forget_baseline();
+#endif
 		ShowEnding();
 	}
 

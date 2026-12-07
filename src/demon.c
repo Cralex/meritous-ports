@@ -163,8 +163,8 @@ struct diamond *room_gems[3000] = {NULL};
 struct enemyloc *enemy_loc_stack[20][20] = {{NULL}};
 
 /* Monsters, and the lists of where they are, are only ever freed all
- * together: the monsters at the end of a game (DestroyThings), the lists
- * when the next game starts (InitEnemies).  So they're handed out from
+ * together, at the end of a game (DestroyThings) or before the ending,
+ * and the lists again when the next game starts (InitEnemies).  So they're handed out from
  * blocks of several hundred rather than allocated one at a time, which
  * saves the allocator's overhead on each of the 10,000-odd monsters and
  * their 20,000-odd list entries. */
@@ -228,6 +228,11 @@ void DestroyThings()
 	dc = gem_stack;
 	
 	PoolFreeAll(&enemy_pool);
+	/* The lists of where the monsters were, too: their blocks lie between
+	 * the monsters', and with both gone the memory is one piece again
+	 * (the ending needs 1.2 MB in one piece for its circuit picture). */
+	PoolFreeAll(&enemyloc_pool);
+	for (i = 0; i < 20 * 20; i++) enemy_loc_stack[i % 20][i / 20] = NULL;
 	while (bc) {
 		bd = bc;
 		bc = bc->next;

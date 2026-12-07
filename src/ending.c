@@ -21,6 +21,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <math.h>
 #include <SDL.h>
 #include <SDL_image.h>
@@ -52,6 +53,17 @@ void port_ending_frame(int credits);
 #endif
 
 SDL_Surface *streamspr = NULL, *glitter = NULL;
+static SDL_Surface *circ = NULL;        /* the circuit (DrawCircuitFlash), 1280x960 */
+#ifdef MERITOUS_ENDING_LOW_MEMORY
+/* The circuit as rows in blocks of their own (the ports' image.c): by the
+ * ending, the N64 has 2 MB free but no 1.2 MB block.  circ is then the
+ * 640x480 part a flash shows, copied from the rows. */
+unsigned char **port_img_load_rows(const char *file, int *w, int *h);
+void port_img_free_rows(unsigned char **rows, int h);
+static unsigned char **circ_rows = NULL;
+static int circ_w = 0, circ_h = 0;
+#endif
+static SDL_Surface *fin = NULL, *theend[2] = { NULL, NULL };   /* DrawCredits */
 
 SDL_Color ending_pal[256];
 
@@ -61,6 +73,30 @@ void UpdatePalette()
 }
 
 void DrawCredits();
+static void RunEnding();
+
+/* The ending, then its pictures freed: 2 MB in all, which a console with
+ * little memory needs back for the next game. */
+void ShowEnding()
+{
+#ifdef MERITOUS_ENDING_LOW_MEMORY
+	/* Decoding it takes about 1.5 s on the N64: once, before the ending
+	 * starts, rather than at the first flash. */
+	circ_rows = port_img_load_rows("dat/i/circuit1.png", &circ_w, &circ_h);
+#endif
+	RunEnding();
+#ifdef MERITOUS_ENDING_LOW_MEMORY
+	port_img_free_rows(circ_rows, circ_h);
+	circ_rows = NULL;
+#endif
+	SDL_FreeSurface(circ);
+	SDL_FreeSurface(fin);
+	SDL_FreeSurface(theend[0]);
+	SDL_FreeSurface(theend[1]);
+	SDL_FreeSurface(streamspr);
+	SDL_FreeSurface(glitter);
+	circ = fin = theend[0] = theend[1] = streamspr = glitter = NULL;
+}
 
 int credits_scroll = 0;
 
@@ -92,7 +128,7 @@ int EndingEvents()
 	return 0;
 }
 
-void ShowEnding()
+static void RunEnding()
 {
 	int i;
 	
@@ -118,6 +154,14 @@ void ShowEnding()
 		EndCycle(0);
 		if (EndingEvents()) return;
 	}
+	/* The circuit isn't drawn again; its 1.2 MB is needed later on a
+	 * console with little memory. */
+	SDL_FreeSurface(circ);
+	circ = NULL;
+#ifdef MERITOUS_ENDING_LOW_MEMORY
+	port_img_free_rows(circ_rows, circ_h);
+	circ_rows = NULL;
+#endif
 	SDL_FillRect(screen, NULL, 255);
 	for (i = 0; i < 350; i++) {
 		DrawPText(i);
@@ -323,8 +367,6 @@ char *credits[] = {
 
 void DrawCredits()
 {
-	static SDL_Surface *fin = NULL;
-	static SDL_Surface *theend[2] = {NULL};
 	SDL_Rect draw_to;
 	int i;
 	int ypos;
@@ -667,15 +709,16 @@ void DrawScrolly(int t)
 
 void DrawCircuitFlash(int t, int method)
 {
-	static SDL_Surface *circ = NULL;
 	static int xpos, ypos;
 	int i, j;
 	SDL_Rect from;
 	ENDING_FRAME(2);
 	
+#ifndef MERITOUS_ENDING_LOW_MEMORY
 	if (circ == NULL) {
 		circ = IMG_Load("dat/i/circuit1.png");
 	}
+#endif
 	
 	if (t == 0) {
 		if (method == 0) {
@@ -685,10 +728,22 @@ void DrawCircuitFlash(int t, int method)
 			xpos = 320;
 			ypos = 240;
 		}
+#ifdef MERITOUS_ENDING_LOW_MEMORY
+		if (circ == NULL) circ = SDL_CreateRGBSurface(SDL_SWSURFACE, 640, 480, 8, 0, 0, 0, 0);
+		if (circ != NULL && circ_rows != NULL && xpos + 640 <= circ_w && ypos + 480 <= circ_h) {
+			int r;
+			for (r = 0; r < 480; r++)
+				memcpy((unsigned char *)circ->pixels + r * circ->pitch, circ_rows[ypos + r] + xpos, 640);
+		}
+#endif
 	}
 	
 	from.x = xpos;
 	from.y = ypos;
+#ifdef MERITOUS_ENDING_LOW_MEMORY
+	from.x = 0;
+	from.y = 0;
+#endif
 	from.w = 640;
 	from.h = 480;
 	

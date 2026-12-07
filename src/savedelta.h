@@ -18,6 +18,7 @@
 /* Called by the game (levelblit.c, save.c) */
 void sd_new_game(void);                /* pick a seed and seed rand() before generating */
 void sd_capture_baseline(void);        /* after InitEnemies(): remember the new dungeon */
+void sd_forget_baseline(void);         /* before the ending: free it */
 int  sd_exists(const char *name);
 void sd_open_write(void);
 void sd_putc(unsigned char c);

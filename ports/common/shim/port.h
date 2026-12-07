@@ -23,6 +23,9 @@ int  port_pop_event(SDL_Event *e);     /* 1 if an event was taken */
 /* surface.c */
 extern SDL_Surface *port_screen;   /* the backend sets this; it is never freed */
 SDL_Surface *port_create_surface(int w, int h);
+SDL_Surface *port_surface_from(int w, int h, void *pixels);   /* takes the malloc'd pixels */
+unsigned char **port_img_load_rows(const char *file, int *w, int *h);          /* image.c: a PNG's rows, each a block */
+void port_img_free_rows(unsigned char **rows, int h);
 int port_save_bmp(SDL_Surface *s, const SDL_Color *pal, const char *file);
 
 /* mixer.c: the backend calls port_mix() for each block of output.  It

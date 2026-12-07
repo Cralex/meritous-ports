@@ -326,6 +326,21 @@ void sd_capture_baseline(void)
 }
 #endif
 
+/* Frees the new dungeon kept for saving (before the ending, which needs
+ * the memory and can't be saved).  A new game or a load keeps it again. */
+void sd_forget_baseline(void)
+{
+#ifdef MERITOUS_COMPACT_BASELINE
+	zbase_free();
+	free(zindex);
+	zindex = NULL;
+#else
+	free(base);
+	base = NULL;
+	base_len = base_fill = 0;
+#endif
+}
+
 /* ------------------------------------------------------------------ */
 /* Output buffer and compressor */
 

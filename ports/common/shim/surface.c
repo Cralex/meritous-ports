@@ -18,21 +18,36 @@ SDL_Surface *port_screen = NULL;   /* set by the backend's SDL_SetVideoMode */
 
 SDL_Surface *port_create_surface(int w, int h)
 {
+	void *pixels = calloc((size_t)w * h, 1);
+	SDL_Surface *s;
+	if (pixels == NULL) {
+		port_set_error("Out of memory creating a %dx%d surface", w, h);
+		return NULL;
+	}
+	s = port_surface_from(w, h, pixels);
+	if (s == NULL) free(pixels);
+	return s;
+}
+
+/* A surface whose pixels are the w*h bytes given (malloc'd), which it
+ * frees with itself.  NULL, leaving them, if there's no memory. */
+SDL_Surface *port_surface_from(int w, int h, void *pixels)
+{
 	SDL_Surface *s;
 	int i;
 
 	s = calloc(1, sizeof(SDL_Surface));
 	if (s == NULL) return NULL;
 	s->format = calloc(1, sizeof(SDL_PixelFormat));
-	s->format->palette = calloc(1, sizeof(SDL_Palette));
-	s->format->palette->ncolors = 256;
-	s->format->palette->colors = calloc(256, sizeof(SDL_Color));
-	s->pixels = calloc((size_t)w * h, 1);
-	if (s->format->palette->colors == NULL || s->pixels == NULL) {
+	if (s->format != NULL) s->format->palette = calloc(1, sizeof(SDL_Palette));
+	if (s->format == NULL || s->format->palette == NULL ||
+	    (s->format->palette->colors = calloc(256, sizeof(SDL_Color))) == NULL) {
 		port_set_error("Out of memory creating a %dx%d surface", w, h);
 		SDL_FreeSurface(s);
 		return NULL;
 	}
+	s->format->palette->ncolors = 256;
+	s->pixels = pixels;
 	for (i = 0; i < 256; i++) {
 		SDL_Color *c = &s->format->palette->colors[i];
 		c->r = c->g = c->b = i;

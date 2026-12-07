@@ -18,6 +18,10 @@
 #define STBI_ONLY_PNG
 #define STBI_NO_LINEAR
 #define STBI_NO_HDR
+/* stb keeps its error message thread-local, read with rdhwr, which the
+ * N64's VR4300 lacks: a failed load crashed there.  The ports have one
+ * game thread. */
+#define STBI_NO_THREAD_LOCALS
 #include "stb_image.h"
 
 #include "SDL_image.h"
@@ -45,16 +49,23 @@ static int paeth(int a, int b, int c)
 
 /* Decodes the PNG in buf to one byte per pixel.  Returns NULL (and leaves
  * the file to stb_image) for anything other than an 8-bit, non-interlaced
- * greyscale, RGB, palette, grey+alpha or RGBA image, or a damaged one. */
-static unsigned char *decode_png(const unsigned char *buf, size_t len, int *pw, int *ph)
+ * greyscale, RGB, palette, grey+alpha or RGBA image, or a damaged one.
+ *
+ * The image is inflated a row at a time, into one of two rows (the one
+ * before is needed to undo the filters), so a large image needs little
+ * more memory than its own pixels.  With rowv (zeroed, a pointer for each
+ * row), each row goes in a block of its own rather than all in one, and
+ * the result is rowv: the N64 keeps the ending's 1280x960 circuit that way
+ * (port_img_load_rows), having no 1.2 MB block free by then. */
+static unsigned char *decode_png(const unsigned char *buf, size_t len, int *pw, int *ph, unsigned char **rowv)
 {
 	static const unsigned char sig[8] = { 137, 'P', 'N', 'G', 13, 10, 26, 10 };
 	static const int channels[7] = { 1, 0, 3, 1, 2, 0, 4 };
 	unsigned char pal[256 * 3];
-	unsigned char *raw = NULL, *out = NULL, *prev, *row;
-	size_t pos = 8, raw_len = 0, stride = 0, i;
+	unsigned char *rows = NULL, *out = NULL, *cur, *prev;
+	size_t pos = 8, stride = 0, i;
 	unsigned w = 0, h = 0, y;
-	int type = -1, bpp = 0, ok = 0, ended = 0;
+	int type = -1, bpp = 0, ok = 0, started = 0;
 	z_stream z;
 
 	if (len < 8 || memcmp(buf, sig, 8) != 0) return NULL;
@@ -62,6 +73,7 @@ static unsigned char *decode_png(const unsigned char *buf, size_t len, int *pw, 
 	memset(&z, 0, sizeof(z));
 	if (inflateInit(&z) != Z_OK) return NULL;
 
+	/* The chunks before the image data. */
 	while (pos + 12 <= len) {
 		unsigned clen = get32(buf + pos);
 		const unsigned char *tag = buf + pos + 4, *data = buf + pos + 8;
@@ -74,72 +86,79 @@ static unsigned char *decode_png(const unsigned char *buf, size_t len, int *pw, 
 			if (w == 0 || h == 0 || w > 8192 || h > 8192) goto done;
 			bpp = channels[type];
 			stride = (size_t)w * bpp + 1;
-			raw_len = stride * h;
-			raw = malloc(raw_len);
-			if (raw == NULL) goto done;
-			z.next_out = raw;
-			z.avail_out = 0;
 		} else if (memcmp(tag, "PLTE", 4) == 0) {
 			memcpy(pal, data, clen < sizeof(pal) ? clen : sizeof(pal));
 		} else if (memcmp(tag, "IDAT", 4) == 0) {
-			if (raw == NULL) goto done;
-			z.next_in = (unsigned char *)data;
-			z.avail_in = clen;
-			while (z.avail_in > 0 && !ended) {
-				size_t left = raw_len - (size_t)(z.next_out - raw);
-				int r;
-				if (left == 0) break;
-				z.avail_out = left < PUMP_BYTES ? (unsigned)left : PUMP_BYTES;
-				r = inflate(&z, Z_NO_FLUSH);
-				if (r == Z_STREAM_END) ended = 1;
-				else if (r != Z_OK && r != Z_BUF_ERROR) goto done;
-				port_audio_pump();
-			}
-		} else if (memcmp(tag, "IEND", 4) == 0) {
 			break;
+		} else if (memcmp(tag, "IEND", 4) == 0) {
+			goto done;
 		}
 		pos += (size_t)clen + 12;
 	}
-	if (raw == NULL || (size_t)(z.next_out - raw) != raw_len) goto done;
+	if (stride == 0 || pos + 12 > len) goto done;
 
-	/* Undo the row filters, in place. */
-	prev = NULL;
+	rows = calloc(2, stride);
+	out = rowv != NULL ? (unsigned char *)rowv : malloc((size_t)w * h);
+	if (rows == NULL || out == NULL) goto done;
+	cur = rows;
+	prev = rows + stride;                       /* zeros: the row above the first */
+
 	for (y = 0; y < h; y++) {
-		row = raw + y * stride;
-		unsigned char *p = row + 1, *q = prev ? prev + 1 : NULL;
+		unsigned char *p = cur + 1;
+		const unsigned char *q = prev + 1;
 		size_t n = stride - 1;
-		switch (row[0]) {
+		z.next_out = cur;
+		z.avail_out = (unsigned)stride;
+		while (z.avail_out > 0) {
+			int r = inflate(&z, Z_NO_FLUSH);
+			if (r == Z_STREAM_END) {
+				if (z.avail_out > 0) goto done;
+				break;
+			}
+			if (r != Z_OK && r != Z_BUF_ERROR) goto done;
+			if (z.avail_out > 0 && z.avail_in == 0) {   /* on to the next IDAT chunk */
+				unsigned clen;
+				if (started) pos += (size_t)get32(buf + pos) + 12;
+				started = 1;
+				while (pos + 12 <= len && memcmp(buf + pos + 4, "IDAT", 4) != 0)
+					pos += (size_t)get32(buf + pos) + 12;
+				if (pos + 12 > len) goto done;
+				clen = get32(buf + pos);
+				if (clen > len - pos - 12) goto done;
+				z.next_in = (unsigned char *)buf + pos + 8;
+				z.avail_in = clen;
+			}
+		}
+		/* Undo the row's filter. */
+		switch (cur[0]) {
 		case 0: break;
 		case 1: for (i = bpp; i < n; i++) p[i] += p[i - bpp]; break;
-		case 2: if (q) for (i = 0; i < n; i++) p[i] += q[i]; break;
+		case 2: for (i = 0; i < n; i++) p[i] += q[i]; break;
 		case 3:
 			for (i = 0; i < n; i++)
-				p[i] += ((i >= (size_t)bpp ? p[i - bpp] : 0) + (q ? q[i] : 0)) >> 1;
+				p[i] += ((i >= (size_t)bpp ? p[i - bpp] : 0) + q[i]) >> 1;
 			break;
 		case 4:
 			for (i = 0; i < n; i++)
-				p[i] += paeth(i >= (size_t)bpp ? p[i - bpp] : 0, q ? q[i] : 0,
-				              (q && i >= (size_t)bpp) ? q[i - bpp] : 0);
+				p[i] += paeth(i >= (size_t)bpp ? p[i - bpp] : 0, q[i], i >= (size_t)bpp ? q[i - bpp] : 0);
 			break;
 		default: goto done;
 		}
-		prev = row;
-		if ((y + 1) % (PUMP_BYTES / stride + 1) == 0) port_audio_pump();
-	}
-
-	out = malloc((size_t)w * h);
-	if (out == NULL) goto done;
-	for (y = 0; y < h; y++) {
-		const unsigned char *p = raw + y * stride + 1;
-		unsigned char *o = out + (size_t)y * w;
-		unsigned x;
-		for (x = 0; x < w; x++, p += bpp) {
-			switch (type) {
-			case 0: case 4: o[x] = p[0]; break;
-			case 2: case 6: o[x] = luminance(p[0], p[1], p[2]); break;
-			case 3: o[x] = luminance(pal[p[0] * 3], pal[p[0] * 3 + 1], pal[p[0] * 3 + 2]); break;
+		{
+			unsigned char *o = rowv ? (rowv[y] = malloc(w)) : out + (size_t)y * w;
+			const unsigned char *s = p;
+			unsigned x;
+			if (o == NULL) goto done;
+			for (x = 0; x < w; x++, s += bpp) {
+				switch (type) {
+				case 0: case 4: o[x] = s[0]; break;
+				case 2: case 6: o[x] = luminance(s[0], s[1], s[2]); break;
+				case 3: o[x] = luminance(pal[s[0] * 3], pal[s[0] * 3 + 1], pal[s[0] * 3 + 2]); break;
+				}
 			}
 		}
+		{ unsigned char *t = cur; cur = prev; prev = t; }
+		if ((y + 1) % (PUMP_BYTES / stride + 1) == 0) port_audio_pump();
 	}
 	*pw = (int)w;
 	*ph = (int)h;
@@ -147,8 +166,14 @@ static unsigned char *decode_png(const unsigned char *buf, size_t len, int *pw, 
 
 done:
 	inflateEnd(&z);
-	free(raw);
-	if (!ok) { free(out); return NULL; }
+	free(rows);
+	if (!ok) {
+		if (rowv != NULL) {
+			unsigned k;
+			for (k = 0; k < h; k++) free(rowv[k]);
+		} else free(out);
+		return NULL;
+	}
 	return out;
 }
 
@@ -184,7 +209,7 @@ SDL_Surface *IMG_Load(const char *file)
 	readable = buf != NULL;
 	if (readable) {
 		port_audio_pump();
-		data = decode_png(buf, len, &w, &h);
+		data = decode_png(buf, len, &w, &h, NULL);
 		if (data == NULL) data = stbi_load_from_memory(buf, (int)len, &w, &h, &comp, 1);
 		free(buf);
 	}
@@ -193,8 +218,41 @@ SDL_Surface *IMG_Load(const char *file)
 		fprintf(stderr, "%s\n", SDL_GetError());
 		return NULL;
 	}
-	s = port_create_surface(w, h);
-	if (s != NULL) memcpy(s->pixels, data, (size_t)w * h);
-	free(data);   /* stbi_image_free() is free() */
+	/* The surface takes the decoded pixels (malloc'd; stbi_image_free() is
+	 * free()) rather than a copy. */
+	s = port_surface_from(w, h, data);
+	if (s == NULL) free(data);
 	return s;
+}
+
+/* A whole image as rows in blocks of their own (rows[0] to rows[h - 1]),
+ * for an image too large to find one block for; NULL if it can't be
+ * loaded.  port_img_free_rows frees them. */
+unsigned char **port_img_load_rows(const char *file, int *w, int *h)
+{
+	unsigned char *buf, **rowv = NULL;
+	size_t len = 0;
+	buf = read_file(file, &len);
+	if (buf != NULL && len > 24 && memcmp(buf + 12, "IHDR", 4) == 0) {
+		unsigned ih = get32(buf + 20);
+		if (ih > 0 && ih <= 8192) rowv = calloc(ih, sizeof(*rowv));
+		if (rowv != NULL && decode_png(buf, len, w, h, rowv) == NULL) {
+			free(rowv);
+			rowv = NULL;
+		}
+	}
+	free(buf);
+	if (rowv == NULL) {
+		port_set_error("port_img_load_rows: %s: cannot load it", file);
+		fprintf(stderr, "%s\n", SDL_GetError());
+	}
+	return rowv;
+}
+
+void port_img_free_rows(unsigned char **rows, int h)
+{
+	int i;
+	if (rows == NULL) return;
+	for (i = 0; i < h; i++) free(rows[i]);
+	free(rows);
 }
