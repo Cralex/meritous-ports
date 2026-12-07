@@ -96,6 +96,7 @@ void DrawLevel(int off_x, int off_y, int hide_not_visited, int fog_of_war);
 void DrawPlayer(int x, int y, int pl_dir, int pl_frm);
 int GetNearestCheckpoint(int x, int y);
 int dist(int x1, int y1, int x2, int y2);
+int isqrt(int n);                       /* (int)sqrt(n), in integers */
 #define K_UP 0
 #define K_DN 1
 #define K_LT 2

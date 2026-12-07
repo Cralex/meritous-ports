@@ -793,7 +793,7 @@ float PlayerDir(int x, int y)
 
 int PlayerDist(int x, int y)
 {
-	int d = sqrt(sqr(x-(player_x+8))+sqr(y-(player_y+12)));
+	int d = isqrt(sqr(x-(player_x+8))+sqr(y-(player_y+12)));
 	return d;
 }
 

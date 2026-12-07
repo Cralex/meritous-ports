@@ -428,13 +428,29 @@ Uint8 Uint8_Bound(int c)
 	return c;
 }
 
+/* The exact floor of the square root of n (n >= 0): what (int)sqrt(n) gives
+ * for the values the game needs (distances, circles), without floating
+ * point, which the DSi's ARM9 does in software and the N64 slowly: on the
+ * DSi, the curses after the seal took 30 ms a frame finding their way. */
+int isqrt(int n)
+{
+	unsigned int v = n, res = 0, bit = 1u << 30;
+	while (bit > v) bit >>= 2;
+	while (bit) {
+		if (v >= res + bit) { v -= res + bit; res = (res >> 1) + bit; }
+		else res >>= 1;
+		bit >>= 2;
+	}
+	return res;
+}
+
 int dist(int x1, int y1, int x2, int y2)
 {
 	int dx, dy;
 	dx = x2 - x1;
 	dy = y2 - y1;
 
-	return sqrt((dx*dx)+(dy*dy));
+	return isqrt((dx*dx)+(dy*dy));
 }
 
 void ClearInput()
@@ -2272,21 +2288,6 @@ void DrawCircle(int x, int y, int r, unsigned char c)
 			DrawRect(x - len_x, y + circ_y, len_x*2, 1, c);
 		}
 	}
-}
-
-/* The exact floor of the square root of n (n >= 0): what (int)sqrt(n) gives
- * for the values a circle needs, without floating point, which the ARM9 and
- * the SH-4 do in software or slowly. */
-static int isqrt(int n)
-{
-	unsigned int v = n, res = 0, bit = 1u << 30;
-	while (bit > v) bit >>= 2;
-	while (bit) {
-		if (v >= res + bit) { v -= res + bit; res = (res >> 1) + bit; }
-		else res >>= 1;
-		bit >>= 2;
-	}
-	return res;
 }
 
 /* A ring from radius r2 to r, or a disc if r2 <= 0, drawn a row at a time.
