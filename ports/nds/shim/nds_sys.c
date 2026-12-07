@@ -330,6 +330,10 @@ int main(int argc, char **argv)
 	}
 	nds_test_mode = data_find(SCRIPT, NULL) != NULL;
 	atexit(report_exit);
+	/* Closing the lid pauses the game rather than putting the console to
+	 * sleep (lid_pause): in melonDS, opening the lid again within about
+	 * half a second of closing it could leave calico's sleep never waking. */
+	pmSetSleepAllowed(false);
 	nds_video_init();
 	find_save_dir();
 
@@ -358,6 +362,8 @@ void SDL_Quit(void)
 static Mutex audio_mutex;
 static int audio_running = 0;
 
+static volatile int lid_closed = 0;      /* silence while the game is paused for the lid */
+
 static mm_word fill_stream(mm_word length, mm_addr dest, mm_stream_formats format)
 {
 	static int started = 0;
@@ -365,6 +371,10 @@ static mm_word fill_stream(mm_word length, mm_addr dest, mm_stream_formats forma
 	if (!started) {
 		started = 1;
 		fprintf(stderr, "meritous: sound streaming (%lu samples at a time)\n", (unsigned long)length);
+	}
+	if (lid_closed) {
+		memset(dest, 0, length * 4);            /* 16-bit stereo */
+		return length;
 	}
 	mutexLock(&audio_mutex);
 	port_mix(dest, length);
@@ -425,12 +435,47 @@ static const u32 vkey_mask[V_COUNT] = {
 };
 static int vkey_down[V_COUNT];
 
+static void check_exit(void)
+{
+	if (!pmMainLoop()) {
+		fprintf(stderr, "meritous: asked to exit (power button or reset keys)\n");
+		exit(0);
+	}
+}
+
+/* While the lid is closed: the game waits here, so it's paused, with the
+ * backlights off and the sound silent (fill_stream), until the lid opens.
+ * The console doesn't sleep (see main), so this uses more power than
+ * sleeping, but nothing can keep it from waking. */
+static void lid_pause(void)
+{
+	fprintf(stderr, "meritous: lid closed, paused\n");
+	lid_closed = 1;
+	powerOff(PM_BACKLIGHT_TOP | PM_BACKLIGHT_BOTTOM);
+	do {
+		threadWaitForVBlank();
+		scanKeys();
+		check_exit();
+	} while (keysHeld() & KEY_LID);
+	powerOn(PM_BACKLIGHT_TOP | PM_BACKLIGHT_BOTTOM);
+	lid_closed = 0;
+	fprintf(stderr, "meritous: lid opened\n");
+}
+
 void port_input_poll(void)
 {
 	u32 held;
 	int i;
 	scanKeys();
 	held = keysHeld();
+	/* Once a frame: calico says when the program should end (the DSi's
+	 * power button, or L+R+Start+Select), which it must do within about a
+	 * second; and a closed lid pauses the game until it's opened. */
+	check_exit();
+	if (held & KEY_LID) {
+		lid_pause();
+		held = keysHeld();
+	}
 	for (i = 0; i < V_COUNT; i++) {
 		int now = (held & vkey_mask[i]) != 0;
 		if (now != vkey_down[i]) {
@@ -451,10 +496,13 @@ const char *port_test_script(void)
 /* The heap's bounds, set by calico's start-up code. */
 extern char *fake_heap_start, *fake_heap_end;
 
-/* 'm': memory.  'p': where the time went since the last 'p'. */
+/* 'm': memory.  'p': where the time went since the last 'p'.  'R': as if
+ * the power button had been pressed (pmPrepareToReset), to check the game
+ * exits. */
 void port_test_command(char cmd, int arg)
 {
 	(void)arg;
+	if (cmd == 'R') pmPrepareToReset();
 	if (cmd == 'm') {
 		struct mallinfo mi = mallinfo();
 		char *brk = sbrk(0);

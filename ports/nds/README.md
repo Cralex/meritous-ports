@@ -43,7 +43,13 @@ The rest of the game's data is built into the program, and reading it doesn't de
 
 ## Saving
 
-Saves go in the folder `meritous` on the SD card: the DSi's own card (`sd:`), else a flashcart's (`fat:`). They're the game's normal gzip saves. A save is written under a temporary name and renamed when it's complete. Without a card, the title screen says the game can't be saved.
+Saves go in the folder `meritous` on the SD card: the DSi's own card (`sd:`), else a flashcart's (`fat:`). They're the game's normal gzip saves. A save is written under a temporary name and renamed when it's complete. Without a card, the title screen says the game can't be saved. A save takes several seconds: the normal save is about 600 KB, compressed as it's written.
+
+## The lid and the power button
+
+Closing the lid pauses the game until it's opened again, with the backlights off and the sound silent (`lid_pause` in `nds_sys.c`). The console doesn't sleep: with calico's sleep, opening the lid within about half a second of closing it could leave the console asleep for good in melonDS, sometimes until it was closed and opened again, sometimes for ever. Pausing uses more power while the lid is closed, but nothing can keep the game from coming back.
+
+Once a frame the game also lets calico check for the end of the program (`pmMainLoop`): the DSi's power button, or L+R+Start+Select, ends the game, and calico returns to the menu, or switches off if the button is held.
 
 ## Testing
 
@@ -65,15 +71,18 @@ Commands for the DSi:
 |---|---|
 | `<ms> m` | Log the memory in use |
 | `<ms> p` | Log where the time went since the last `p` |
+| `<ms> R` | As if the DSi's power button had been pressed: the game should exit |
 
 ## Tested
 
 In melonDS 1.1 in DSi mode, by script:
 - **`MUSIC=rom`:** the title screen's and the first level's music play from the ROM. With one of the two on a DLDI card, that one comes from the card.
 - **The default build:** with both on a DLDI card, both play from it. Without a card, the game plays without music and says it can't save.
-- **Saving:** a save point writes `fat:/meritous/SaveFile.sav` on a DLDI card.
+- **Saving and continuing:** a save point writes `fat:/meritous/SaveFile.sav` on a DLDI card; quitting to the title screen and choosing Continue loads it.
+- **The power button:** with the `R` command, the game ends.
+- **The lid,** by hand, in melonDS at normal speed: closed and opened 19 times in play, quickly and slowly, the game paused each time and carried on; a sound effect playing as the lid closed paused and resumed with the game. The backlights going off couldn't be seen in melonDS.
 - **DS mode:** the game stops at start-up. The test checked the log, not the message on the screen.
 - **The final boss** (with the `b` command), normal and easy mode: its speeches, the long ones over both screens, the Divine Seal, and easy mode's last picture with the chat log.
 - **Both endings** (with the `e` command; see [scripted testing](../README.md#scripted-testing)): the story's text over both screens, fading in, and the credits on the bottom screen.
 
-Not yet tested: a real DSi or 3DS, the DSi's own SD card, and continuing from a save on the card. melonDS copies a DLDI card back to its folder only when it closes normally, which a test doesn't do.
+Not yet tested: a real DSi or 3DS, the DSi's own SD card, and a save kept from one run to the next (melonDS copies a DLDI card back to its folder only when it closes normally, which a test doesn't do).
