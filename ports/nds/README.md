@@ -16,6 +16,8 @@ The game draws 640x480 frames, and the port arranges each kind of screen for the
 
 During the ending's opening fly-over, the top screen shows it shrunk and the bottom screen is dark (by the display's brightness): there's nothing in it to see in detail. The fly-over runs at about 24 frames a second instead of 30.
 
+After the cursed seal, about 600 curses head for the player from all over the dungeon. Off the screen, they step towards doors without trigonometry (`MERITOUS_FAST_STEERING`), which the ARM9 would do in software; frames then take about 35 ms in melonDS, a little over the game's 33. The steps can round differently from the original's, so monsters off the screen can move slightly differently.
+
 ## Building
 
 `build.sh` runs the build in the [`devkitpro/devkitarm`](https://hub.docker.com/r/devkitpro/devkitarm) Docker image:

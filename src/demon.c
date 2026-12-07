@@ -1595,6 +1595,11 @@ void MoveEnemy(struct enemy *e)
 						// Are we near the door?
 						if (( abs(door_x - e->x) + abs(door_y - e->y))<6) {
 							// Go through the door
+#ifdef MERITOUS_FAST_STEERING
+							/* The direction it was heading, which it keeps
+							 * on in the room it enters (below). */
+							e->move_dir = atan2f(door_y - e->y, door_x - e->x);
+#endif
 							e->last_room = e->room;
 							e->p_last_room = player_room;
 							e->x = (rcon->x2 + (rcon->x2 - rcon->x))*32+16;
@@ -1608,9 +1613,24 @@ void MoveEnemy(struct enemy *e)
 							
 						} else {
 							// Move towards the door
+#ifdef MERITOUS_FAST_STEERING
+							/* 5 pixels towards it, without trigonometry
+							 * (in software on the DSi, where 600 curses took
+							 * 15 ms a frame this way after the seal).  The
+							 * steps can round differently from the
+							 * original's, so only ports that need the time
+							 * use it. */
+							{
+								float dx = door_x - e->x, dy = door_y - e->y;
+								float step = 5.0f / sqrtf(dx * dx + dy * dy);
+								move_x = e->x + dx * step;
+								move_y = e->y + dy * step;
+							}
+#else
 							e->move_dir = atan2(door_y - e->y, door_x - e->x);
 							move_x = e->x + cos(e->move_dir)*5;
 							move_y = e->y + sin(e->move_dir)*5;
+#endif
 								
 							EnemyMovement(e, move_x, move_y);
 						}

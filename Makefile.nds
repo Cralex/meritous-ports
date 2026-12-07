@@ -42,10 +42,12 @@ CFLAGS_BASE = $(ARCH) -O2 -std=gnu17 -fno-strict-aliasing -fsigned-char -ffuncti
 # the game says which frames are of play, so the status display can go on
 # the bottom screen (port_play_frame in nds_video.c).  MERITOUS_SAVE_WARNING:
 # the title screen says when there's nowhere to save (port_save_warning in
-# nds_sys.c).
+# nds_sys.c).  MERITOUS_FAST_STEERING: monsters heading for a door off the
+# screen step towards it without trigonometry, which the ARM9 does in
+# software (demon.c).
 CFLAGS_GAME = $(CFLAGS_BASE) -Wno-unused-variable -Wno-unused-but-set-variable \
               -I$(C)/shim -I$(TP)/zlib -include $(NDS)/shim/nds_compat.h -DMERITOUS_DREAMCAST_BUTTONS \
-              -DMERITOUS_PORT_HUD -DMERITOUS_SAVE_WARNING
+              -DMERITOUS_PORT_HUD -DMERITOUS_SAVE_WARNING -DMERITOUS_FAST_STEERING
 CFLAGS_COMMON = $(CFLAGS_BASE) -Wno-unused-function -I$(C)/shim -I$(TP)/stb -I$(TP)/zlib \
               -I$(TP)/libxmp-lite/include/libxmp-lite -DLIBXMP_STATIC -include $(NDS)/shim/nds_compat.h
 CFLAGS_SHIM = $(CFLAGS_BASE) -I$(C)/shim -I$(NDS)/shim -I$(TP)/zlib
