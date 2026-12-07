@@ -1,6 +1,8 @@
 # Meritous ports
 
-[Meritous](https://libregamewiki.org/Meritous) is a top-down dungeon action game by Lancer-X/ASCEAI (2008), released under the GNU GPL. This repository ports it to systems that SDL 1.2 doesn't reach:
+[Meritous](https://libregamewiki.org/Meritous) is a top-down dungeon action game by Lancer-X/ASCEAI (2008), released under the GNU GPL. This repository ports it to systems that SDL 1.2 doesn't reach.
+
+> **About these ports:** the code for every port was written by AI (Anthropic's Claude). Each port was first tested by scripts that play it unattended in an emulator. Testing by people playing the ports is ongoing.
 
 | System | Directory | Tested in | Output |
 |---|---|---|---|
