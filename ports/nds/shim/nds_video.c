@@ -135,7 +135,8 @@ static char boss_name[40] = "";
 extern int tele_select;
 
 /* The ending's frames (port_ending_frame): -1 if this frame isn't one, 0
- * for the story's text, 1 for the credits, 2 for the opening fly-over.
+ * for the story's text, 1 for the credits, 2 for the opening fly-over, 3
+ * for easy mode's last picture.
  * During the fly-over, the bottom screen is turned dark. */
 static int ending_frame = -1;
 static int bottom_dark = 0;
@@ -416,7 +417,7 @@ static void draw_boss_bar(void)
  * over the artifacts, and grows upwards over the status display for
  * longer text. */
 #define PANEL_COLS 31
-#define MAX_LINES 24
+#define MAX_LINES 40
 
 struct line { char s[PANEL_COLS + 1]; u8 col; u8 left; };
 
@@ -484,10 +485,47 @@ static void draw_ellipses(void)
 	}
 }
 
-static void draw_panel(void)
+/* The text taken in a frame of play (port_text), wrapped to the panel's
+ * width.  Up to 18 rows fit the bottom screen at 10 pixels apart (23 at 8).
+ * Longer text (the bosses' longest speeches, 9 lines of 78 columns, come to
+ * 27 rows) starts on the top screen, in a box across its lower part, and
+ * goes on at the top of the bottom screen: the game waits for a key while
+ * it's up, so the view it covers doesn't matter.  panel_split is the number
+ * of rows on the top screen, 0 if none. */
+#define SPLIT_ROWS ((DS_H - 8) / 10)
+extern int map_enabled;
+static u8 top8[DS_W * DS_H] __attribute__((aligned(32)));    /* the top screen, composed in 8 bits */
+static struct line panel_lines[MAX_LINES];
+static int panel_n = 0, panel_split = 0;
+
+/* The bosses' speeches (BossDialog) are prose wrapped at 78 columns, a line
+ * at a time, each indented by two spaces.  Wrapped again at 31 columns line
+ * by line, every line would end short; so the indented lines of a paragraph
+ * are joined first (into buf), and wrapped as one. */
+static const char *join_paragraphs(const char *str, char *buf, size_t size)
 {
-	static struct line lines[MAX_LINES];
-	int order[MAX_TEXTS], i, j, n = 0, step, h, top;
+	size_t n = 0;
+	int prev_prose = 0;
+	while (*str && n + 1 < size) {
+		size_t len = strcspn(str, "\n");
+		int prose = len > 2 && str[0] == ' ' && str[1] == ' ' && str[strspn(str, " ")] != '\n' && str[strspn(str, " ")] != 0;
+		if (n > 0) buf[n++] = prev_prose && prose ? ' ' : '\n';
+		if (prev_prose && prose) { str += 2; len -= 2; }
+		if (n + len >= size) len = size - n - 1;
+		memcpy(buf + n, str, len);
+		n += len;
+		str += len;
+		if (*str == '\n') str++;
+		prev_prose = prose;
+	}
+	buf[n] = 0;
+	return buf;
+}
+
+static void layout_panel(void)
+{
+	static char joined[1024];
+	int order[MAX_TEXTS], i, j, n = 0;
 	for (i = 0; i < n_texts; i++) order[i] = i;
 	for (i = 1; i < n_texts; i++)                      /* by position, top to bottom */
 		for (j = i; j > 0 && texts[order[j]].y < texts[order[j - 1]].y; j--) {
@@ -498,12 +536,57 @@ static void draw_panel(void)
 		/* A blank line between separate pieces of text (lines of one
 		 * message are drawn 10 or 12 pixels apart). */
 		if (i > 0 && t->y - texts[order[i - 1]].y > 16 && n < MAX_LINES) {
-			lines[n].s[0] = 0;
+			panel_lines[n].s[0] = 0;
 			n++;
 		}
-		n = wrap(t->str, t->col, t->x <= 8, lines, n, MAX_LINES);
+		n = wrap(join_paragraphs(t->str, joined, sizeof(joined)), t->col, t->x <= 8, panel_lines, n, MAX_LINES);
 	}
+	panel_n = n;
+	panel_split = 0;
+	if (n * 10 + 8 > DS_H && !map_enabled) {
+		panel_split = n - SPLIT_ROWS;
+		if (panel_split > SPLIT_ROWS) {                /* more than both screens hold */
+			panel_split = SPLIT_ROWS;
+			panel_n = 2 * SPLIT_ROWS;
+		}
+	}
+}
+
+static void panel_line(u8 *buf, int y, const struct line *l)
+{
+	int len = strlen(l->s), x = l->left ? 8 : (DS_W - len * 8) / 2;
+	draw_string_in(buf, x, y, l->s, l->col);
+}
+
+static void fill_in(u8 *buf, int x, int y, int w, int h, u8 c)
+{
+	for (; h > 0; h--, y++) memset(buf + y * DS_W + x, c, w);
+}
+
+/* The panel's first rows, when it's split, in a box across the lower part
+ * of the top screen, open at the bottom: it goes on on the bottom screen. */
+static void draw_panel_top(void)
+{
+	u16 *dst = (u16 *)bgGetGfxPtr(top_bg);
+	int i, h = panel_split * 10 + 6, y0 = DS_H - h;
+	fill_in(top8, 0, y0, DS_W, h, 0);
+	fill_in(top8, 2, y0 + 2, DS_W - 4, h - 2, 40);
+	fill_in(top8, 4, y0 + 4, DS_W - 8, h - 4, 80);
+	for (i = 0; i < panel_split; i++) panel_line(top8, y0 + 5 + i * 10, &panel_lines[i]);
+	for (i = y0 * DS_W; i < DS_W * DS_H; i++) dst[i] = pal15[top8[i]];
+}
+
+static void draw_panel(void)
+{
+	int i, n = panel_n, step, h, top;
 	if (n == 0) return;
+	if (panel_split) {                                 /* the rest, under the top screen's part */
+		fill(0, 0, DS_W, DS_H, 0);
+		fill(2, 0, DS_W - 4, DS_H - 2, 40);
+		fill(4, 0, DS_W - 8, DS_H - 4, 80);
+		for (i = panel_split; i < n; i++) panel_line(bottom, 1 + (i - panel_split) * 10, &panel_lines[i]);
+		return;
+	}
 	step = n * 10 + 8 <= DS_H ? 10 : 8;
 	h = n * step + 8 - (step - 8);
 	top = DS_H - h - 2 < 116 ? DS_H - h - 2 : 116;
@@ -511,11 +594,7 @@ static void draw_panel(void)
 	fill(0, top, DS_W, DS_H - top, 0);
 	fill(2, top + 2, DS_W - 4, DS_H - top - 4, 40);
 	fill(4, top + 4, DS_W - 8, DS_H - top - 8, 80);
-	for (i = 0; i < n; i++) {
-		int len = strlen(lines[i].s), x = lines[i].left ? 8 : (DS_W - len * 8) / 2;
-		int y = top + (DS_H - top - h) / 2 + 4 + i * step;
-		draw_string(x, y, lines[i].s, lines[i].col);
-	}
+	for (i = 0; i < n; i++) panel_line(bottom, top + (DS_H - top - h) / 2 + 4 + i * step, &panel_lines[i]);
 }
 
 /* ------------------------------------------------------------------ */
@@ -573,7 +652,6 @@ static void map_bottom(void)
 /* The help file over both screens, as one page: rows 0-20 on the top
  * screen and 21-39 on the bottom, 9 pixels apart, in the help box's
  * colours; the cursor's row is marked by a bar rather than arrows. */
-static u8 top8[DS_W * DS_H] __attribute__((aligned(32)));    /* the top screen, composed in 8 bits */
 
 static void draw_help(void)
 {
@@ -729,6 +807,38 @@ static void credits_bottom(void)
 	}
 }
 
+/* Easy mode's last picture (dat/i/wussend.png, drawn over play by
+ * BC_BossDying): "lol u won the game but ur still a wuss", a sad face, and
+ * under them a chat log between the game's author and a tester, about 9
+ * pixels high, which the top screen (the whole picture, shrunk) can't show
+ * legibly.  The bottom screen shows the log as text, as it reads in the
+ * picture, without the times' "PM" so that it fits; the 3DS port (nop90's)
+ * redrew the picture instead. */
+static const char *const wuss_chat[] = {
+	"[11:47:01] <Lancer-X> that bit was awesome",
+	"[11:49:11] <Lancer-X> Okay, one final addition I need to make for Wuss mode",
+	"[11:49:15] <Lancer-X> A change to the ending =p",
+	"[11:49:24] <Skylark> hahaha",
+	"[11:49:46] <Skylark> \"Ok crybaby id you wanna get the real ending try NOT BEING A PUSSY\"",
+	"[11:50:25] <Skylark> that word for word should do the trick",
+	"[11:52:24] <Lancer-X> actually i've already drawn it up sry",
+	"[11:52:28] <Skylark> lol I just imagined playing it on wuss mode, finishing it and seeing that whole line",
+	"[11:52:34] <Skylark> but I guess not ;_;",
+};
+
+static void wuss_bottom(void)
+{
+	static struct line lines[MAX_LINES];
+	int i, n = 0, y0;
+	for (i = 0; i < (int)(sizeof(wuss_chat) / sizeof(wuss_chat[0])); i++)
+		n = wrap(wuss_chat[i], 255, 1, lines, n, MAX_LINES);
+	fill(0, 0, DS_W, DS_H, 0);
+	fill(2, 2, DS_W - 4, DS_H - 4, 40);
+	fill(4, 4, DS_W - 8, DS_H - 8, 80);
+	y0 = (DS_H - n * 8) / 2;
+	for (i = 0; i < n; i++) draw_string(4, y0 + i * 8, lines[i].s, lines[i].col);
+}
+
 /* The title's bottom screen: the part of the title around the menu, at
  * full size, with the menu (and its cursor, drawn as the game draws it)
  * back in place over it, and the version in the corner. */
@@ -809,13 +919,16 @@ void SDL_UpdateRect(SDL_Surface *s, Sint32 x, Sint32 y, Uint32 w, Uint32 h)
 	if (s != screen) return;
 
 	t0 = nds_usec();
+	if (play_frame && n_texts) layout_panel();
 	if (help_frame) draw_help();
 	else if (ending_frame == 0) ending_page();
+	else if (ending_frame == 3) whole_frame();
 	else if (progress_frame) { }
 	else if (play_frame && map_enabled) map_top();
 	else if (play_frame) {
 		half_size(64, 48);
 		if (n_texts) draw_ellipses();
+		if (n_texts && panel_split) draw_panel_top();
 	} else whole_frame();
 	half_us += nds_usec() - t0;
 	/* The bottom screen changes slowly: it's updated every other frame
@@ -828,6 +941,7 @@ void SDL_UpdateRect(SDL_Surface *s, Sint32 x, Sint32 y, Uint32 w, Uint32 h)
 		bottom_dark = 1;
 	} else if (help_frame || progress_frame || ending_frame >= 0 || bottom_dark || (port_frames_shown & 1)) {
 		if (help_frame || ending_frame == 0) { }
+		else if (ending_frame == 3) wuss_bottom();
 		else if (ending_frame == 1 && n_texts) credits_bottom();
 		else if (ending_frame == 1) memset(bottom, 0, sizeof(bottom));
 		else if (progress_frame) copy_block((640 - DS_W) / 2, (480 - DS_H) / 2, DS_W, DS_H, 0, 0);

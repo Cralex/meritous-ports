@@ -44,8 +44,9 @@ void RunParticleStorm(int offset);
 
 #ifdef MERITOUS_PORT_HUD
 /* Called as a frame starts: 0 for the story's text, 1 for the credits, 2
- * for the opening fly-over, which has nothing to read.  The port can lay
- * the frame out for its screen. */
+ * for the opening fly-over, which has nothing to read (and, from boss.c, 3
+ * for easy mode's last picture).  The port can lay the frame out for its
+ * screen. */
 void port_ending_frame(int credits);
 #define ENDING_FRAME(credits) port_ending_frame(credits)
 #else

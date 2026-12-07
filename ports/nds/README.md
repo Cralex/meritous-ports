@@ -12,6 +12,8 @@ The game draws 640x480 frames, and the port arranges each kind of screen for the
 - **The title screen, the help file and the map** have layouts of their own.
 - **The ending's story text:** both screens are one page. The frame's background is scaled to fill it, and the text goes over it at full size, each paragraph rewrapped to 31 columns. Each word keeps the colour of its line, so the lines still fade in one by one (`port_ending_frame`, `ending_page` in `nds_video.c`). nop90's [3DS port](https://github.com/nop90/Meritous-3ds) rewrapped the same text by hand; here the original wording is rewrapped as it's drawn.
 - **The credits:** the top screen shows the frame, shrunk. The bottom screen shows the credits scrolling, each as its role and, below it, the name.
+- **Easy mode's last picture** ("lol u won the game but ur still a wuss"): the top screen shows it whole, shrunk. Its chat log between the game's author and a tester is too small to read that way, so the bottom screen shows it as text (without the times' "PM", so that it fits). nop90's 3DS port redrew the picture instead.
+- **Messages and the bosses' speeches** in play go to the bottom screen at full size, wrapped to 31 columns; a speech's lines are joined into paragraphs first. One too long for the bottom screen starts in a box across the lower part of the top screen and goes on below; the game waits for a key while it's up.
 - **Other screens** show the whole frame shrunk on the top screen and its middle at full size on the bottom one.
 
 During the ending's opening fly-over, the top screen shows it shrunk and the bottom screen is dark (by the display's brightness): there's nothing in it to see in detail. The fly-over runs at about 24 frames a second instead of 30.
@@ -71,6 +73,7 @@ In melonDS 1.1 in DSi mode, by script:
 - **The default build:** with both on a DLDI card, both play from it. Without a card, the game plays without music and says it can't save.
 - **Saving:** a save point writes `fat:/meritous/SaveFile.sav` on a DLDI card.
 - **DS mode:** the game stops at start-up. The test checked the log, not the message on the screen.
+- **The final boss** (with the `b` command), normal and easy mode: its speeches, the long ones over both screens, the Divine Seal, and easy mode's last picture with the chat log.
 - **Both endings** (with the `e` command; see [scripted testing](../README.md#scripted-testing)): the story's text over both screens, fading in, and the credits on the bottom screen.
 
 Not yet tested: a real DSi or 3DS, the DSi's own SD card, and continuing from a save on the card. melonDS copies a DLDI card back to its folder only when it closes normally, which a test doesn't do.

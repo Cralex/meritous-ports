@@ -57,6 +57,9 @@ int boss_flash = 0;
 int boss_new_life = 0;
 int boss_ox, boss_oy;
 int boss_dlg = 0;
+#ifdef MERITOUS_PORT_HUD
+void port_ending_frame(int kind);      /* ending.c */
+#endif
 int resetboss = 0;
 int final_boss_dlg = 0;
 float boss_dmgrate = 1;
@@ -1648,6 +1651,11 @@ void BC_BossDying()
 						}
 
 						if (training) {
+#ifdef MERITOUS_PORT_HUD
+							/* Easy mode's last picture: a port can lay it
+							 * out for its screen (as the ending's frames). */
+							port_ending_frame(3);
+#endif
 							SDL_BlitSurface(endpics[0], NULL, screen, NULL);
 						} else {
 							show_ending = 1;
