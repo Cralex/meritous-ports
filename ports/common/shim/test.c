@@ -10,6 +10,11 @@
  *     <ms> f            report the frames shown so far and their intervals
  *     <ms> e <shield>   in play, go to the ending, as when the last boss is
  *                       beaten (a shield of 30 gives the best ending)
+ *     <ms> b <mode>     in play, the final boss: as if the dungeon had been
+ *                       explored and the cursed seal taken, with the player
+ *                       entering the starting room, now the boss's (0
+ *                       normal, 1 best ending: a shield of 30, 2 easy mode)
+ *     <ms> x            in a boss fight, the boss is beaten
  *     <ms> q            exit the game
  * where <ms> is the time since start-up.  Lines must be in time order.
  * Other commands go to the backend (port_test_command).  Without a script
@@ -21,6 +26,7 @@
 
 #include "SDL.h"
 #include "port.h"
+#include "../../../src/mapgen.h"      /* rooms[], for the final boss (b) */
 
 static FILE *script = NULL;
 static int script_checked = 0;
@@ -81,6 +87,30 @@ int port_test_poll(SDL_Event *e)
 			extern int show_ending, player_shield;
 			player_shield = key;
 			show_ending = 1;
+		} else if (cmd == 'b') {
+			extern int current_boss, player_shield, training, prv_player_room;
+			void Curse();
+			void CullEnemies(int nth);
+			int i;
+			/* As in a game played to the seal: 75% of the monsters slain
+			 * (percent_required), and the rooms explored.  The seal's curse
+			 * makes every fifth monster left a curse, in a room the player
+			 * has visited (CurseSingleEnemy): in a game only just started
+			 * it would look for one forever, and with all the monsters
+			 * alive there'd be 2,000 curses rather than 500. */
+			CullEnemies(2);
+			CullEnemies(2);
+			for (i = 0; i < 3000; i++) rooms[i].visited = 1;
+			if (key == 1) player_shield = 30;
+			else if (player_shield == 30) player_shield = 20;
+			training = key == 2;
+			current_boss = 3;
+			Curse();
+			prv_player_room = -1;           /* entering the room starts the fight */
+			fprintf(stderr, "test: the final boss (%d) at %lu ms\n", key, (unsigned long)SDL_GetTicks());
+		} else if (cmd == 'x') {
+			extern int boss_fight_mode;
+			if (boss_fight_mode == 2) boss_fight_mode = 3;
 		} else if (cmd == 'q') {
 			exit(0);
 		} else {
