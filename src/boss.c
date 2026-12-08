@@ -430,7 +430,8 @@ SDL_Surface* BossGetSpr (int i)
 					SDL_GetError());
 			exit(1);
 		}
-		SDL_SetColorKey(boss_spr[i], SDL_SRCCOLORKEY | SDL_RLEACCEL, 255);
+		/* bosses 3 and 4 have black backgrounds, as in the original */
+		SDL_SetColorKey(boss_spr[i], SDL_SRCCOLORKEY | SDL_RLEACCEL, i >= 2 ? 0 : 255);
 	}
 
 	return boss_spr[i];
