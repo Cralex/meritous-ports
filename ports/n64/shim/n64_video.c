@@ -14,6 +14,10 @@
  * The whole frame is on the TV (see show_whole_frame): the VI's standard
  * timing shows 474 of its 480 lines and blanks 8 pixels at each side,
  * where the game draws its status lines.
+ *
+ * Built with N64_CPU_DRAW (meritous-compat.z64), the RSP is never used:
+ * the CPU writes the RDP's commands itself (see rdp_run), and the screen
+ * is libdragon's standard 640x480.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -49,6 +53,160 @@ static Uint32 last_present = 0;
  * and stay black there. */
 #define FB_MARGIN 8
 
+#ifdef N64_CPU_DRAW
+/* ------------------------------------------------------------------ */
+/* The RDP without the RSP.  rdpq sends the RDP's commands through code
+ * running on the RSP, which emulators that imitate the RSP's code for
+ * retail games ("high-level emulation"), such as RetroArch's ParaLLEl-N64,
+ * don't run.  They do run commands the CPU gives the RDP itself.  So in
+ * this build the CPU writes the commands into a list, starts the RDP on
+ * it, and waits for it to finish.  The commands are the ones rdpq would
+ * send for the same drawing. */
+#define DP_REG(n) ((volatile uint32_t *)0xA4100000)[n]   /* start, end, current, status */
+#define RDP_WORDS 4096                  /* the list: 32 KB */
+static uint64_t *rdp_list;              /* uncached */
+static int rdp_n;
+
+#define RDP_CMD(id) ((uint64_t)(id) << 56)
+/* A point in 10.2 fixed point, as most commands take them. */
+#define RDP_XY(x, y) ((uint64_t)(((x) * 4) & 0xFFF) << 12 | (uint64_t)(((y) * 4) & 0xFFF))
+
+static void rdp_run(void)
+{
+	uint32_t start, end;
+	uint64_t t0;
+	if (rdp_n == 0) return;
+	start = PhysicalAddr(rdp_list);
+	end = start + rdp_n * 8;
+	DP_REG(3) = 1;                      /* the list is in RDRAM */
+	DP_REG(0) = start;
+	DP_REG(1) = end;
+	t0 = get_ticks_ms();
+	while ((DP_REG(3) & 0x60) || DP_REG(2) != end)   /* its pipeline or command reader busy */
+		if (get_ticks_ms() - t0 > 1000) {
+			fprintf(stderr, "screen: the RDP didn't finish (status %08lx)\n", (unsigned long)DP_REG(3));
+			break;
+		}
+	rdp_n = 0;
+}
+
+/* Room for n words; a full list is run first (a command is never split). */
+static uint64_t *rdp_room(int n)
+{
+	if (rdp_n + n > RDP_WORDS) rdp_run();
+	rdp_n += n;
+	return rdp_list + rdp_n - n;
+}
+static void rdp1(uint64_t a) { *rdp_room(1) = a; }
+
+/* Draws into buf: 16-bit pixels, w by h. */
+static void rdp_target(void *buf, int w, int h)
+{
+	rdp1(RDP_CMD(0x27));                                    /* sync pipe */
+	rdp1(RDP_CMD(0x3F) | (uint64_t)2 << 51 | (uint64_t)(w - 1) << 32 | PhysicalAddr(buf));
+	rdp1(RDP_CMD(0x2D) | RDP_XY(0, 0) << 32 | RDP_XY(w, h));   /* scissor */
+}
+
+static void rdp_fill_mode(void)
+{
+	rdp1(RDP_CMD(0x27));
+	rdp1(RDP_CMD(0x2F) | (uint64_t)3 << 52);                /* other modes: fill */
+}
+
+static void rdp_fill_color(uint32_t c)
+{
+	rdp1(RDP_CMD(0x27));
+	rdp1(RDP_CMD(0x37) | c);
+}
+
+/* Rectangles take their last column and row in fill and copy modes. */
+static void rdp_fill_rect(int x0, int y0, int x1, int y1)
+{
+	rdp1(RDP_CMD(0x36) | RDP_XY(x1 - 1, y1 - 1) << 32 | RDP_XY(x0, y0));
+}
+
+/* Copy mode, with the palette in TMEM (tlut) or without. */
+static void rdp_copy_mode(int tlut)
+{
+	rdp1(RDP_CMD(0x27));
+	rdp1(RDP_CMD(0x2F) | (uint64_t)2 << 52 | (uint64_t)tlut << 47);
+}
+
+/* Texels s0..s1-1, t0..t1-1 of tex (16-bit) into TMEM, for tile 0.  The
+ * load starts on a whole 8 bytes. */
+static void rdp_load16(const surface_t *tex, int s0, int t0, int s1, int t1)
+{
+	int line;
+	s0 &= ~3;
+	line = ((s1 - s0) * 2 + 7) / 8;
+	rdp1(RDP_CMD(0x26));                                    /* sync load */
+	rdp1(RDP_CMD(0x3D) | (uint64_t)2 << 51 | (uint64_t)(tex->stride / 2 - 1) << 32 | PhysicalAddr(tex->buffer));
+	rdp1(RDP_CMD(0x28));                                    /* sync tile */
+	rdp1(RDP_CMD(0x35) | (uint64_t)2 << 51 | (uint64_t)line << 41);   /* tile 0: RGBA16 at TMEM 0 */
+	rdp1(RDP_CMD(0x34) | RDP_XY(s0, t0) << 32 | RDP_XY(s1 - 1, t1 - 1));
+}
+
+/* Copies x0..x1-1, y0..y1-1 from tile 0's texel (s, t), in copy mode. */
+static void rdp_copy_rect(int x0, int y0, int x1, int y1, int s, int t)
+{
+	uint64_t *p = rdp_room(2);
+	p[0] = RDP_CMD(0x24) | RDP_XY(x1 - 1, y1 - 1) << 32 | RDP_XY(x0, y0);
+	p[1] = (uint64_t)((s << 5) & 0xFFFF) << 48 | (uint64_t)((t << 5) & 0xFFFF) << 32 |
+	       (uint64_t)(4 << 10) << 16 | (1 << 10);       /* 4 texels a step across in copy mode */
+}
+
+/* Whether what the RDP draws reaches memory: in an emulator that draws
+ * with the computer's graphics chip instead (as ParaLLEl-N64's GLideN64,
+ * glide64 and Rice do), only the picture on the screen may be copied back,
+ * so the map, which the RDP draws into the game's frame, would be lost.
+ * The RDP fills a small image and copies a texture into another, and the
+ * CPU reads them back.  If either is wrong, the CPU draws the map. */
+static int rdp_reaches_memory;
+
+static void rdp_load16(const surface_t *tex, int s0, int t0, int s1, int t1);
+static void rdp_copy_rect(int x0, int y0, int x1, int y1, int s, int t);
+
+static void rdp_check_memory(void)
+{
+	uint32_t *fill = malloc_uncached(64), *copy = malloc_uncached(64), *tex = malloc_uncached(64);
+	surface_t t;
+	int i, ok = 1;
+	if (fill == NULL || copy == NULL || tex == NULL) return;
+	for (i = 0; i < 16; i++) {
+		fill[i] = copy[i] = 0;
+		tex[i] = 0x9E37A5C3u * (i + 1);
+	}
+	t = surface_make(tex, FMT_RGBA16, 8, 4, 16);
+	rdp_target(fill, 8, 4);
+	rdp_fill_mode();
+	rdp_fill_color(0x5A3CC3A5u);
+	rdp_fill_rect(0, 0, 8, 4);
+	rdp_target(copy, 8, 4);
+	rdp_copy_mode(0);
+	rdp_load16(&t, 0, 0, 8, 4);
+	rdp_copy_rect(0, 0, 8, 4, 0, 0);
+	rdp1(RDP_CMD(0x29));
+	rdp_run();
+	for (i = 0; i < 16; i++) ok &= fill[i] == 0x5A3CC3A5u && copy[i] == tex[i];
+	rdp_reaches_memory = ok;
+	fprintf(stderr, "screen: %s\n", ok ? "the RDP's drawing reaches memory: it draws the map"
+	        : "the RDP's drawing doesn't reach memory (the emulator draws with the computer's graphics chip): the CPU draws the map");
+	free_uncached(fill); free_uncached(copy); free_uncached(tex);
+}
+
+/* w x h texels from (s, t) of tex to (x, y), loaded in pieces that fit
+ * TMEM. */
+static void rdp_blit16(const surface_t *tex, int x, int y, int s, int t, int w, int h)
+{
+	int line = (((s + w) - (s & ~3)) * 2 + 7) / 8 * 8, rows = 4096 / line, r;
+	for (r = 0; r < h; r += rows) {
+		int n = h - r < rows ? h - r : rows;
+		rdp_load16(tex, s, t + r, s + w, t + r + n);
+		rdp_copy_rect(x, y + r, x + w, y + r + n, s, t + r);
+	}
+}
+#endif
+
 /* The VI's registers (libdragon keeps its own definitions private). */
 #define VI_REG(n) ((volatile uint32_t *)0xA4400000)[n]
 #define VI_H_VIDEO_REG VI_REG(9)
@@ -63,6 +221,7 @@ static Uint32 last_present = 0;
  * picture starts FB_MARGIN pixels earlier and ends as many later, on the
  * framebuffer's black margins, at one framebuffer pixel per screen pixel,
  * and it runs to 480 lines (half-lines, counted from its start). */
+#ifndef N64_CPU_DRAW
 static void show_whole_frame(void)
 {
 	uint32_t h = VI_H_VIDEO_REG, v = VI_V_VIDEO_REG;
@@ -75,13 +234,20 @@ static void show_whole_frame(void)
 	        (unsigned long)(VI_H_VIDEO_REG >> 16 & 0x3FF), (unsigned long)(VI_H_VIDEO_REG & 0x3FF),
 	        (unsigned long)(VI_V_VIDEO_REG >> 16 & 0x3FF), (unsigned long)(VI_V_VIDEO_REG & 0x3FF));
 }
+#endif
 
 void n64_video_init(void)
 {
+#ifdef N64_CPU_DRAW
+	display_init(RESOLUTION_640x480, DEPTH_16_BPP, 2, GAMMA_NONE, FILTERS_RESAMPLE);
+	rdp_list = malloc_uncached(RDP_WORDS * 8);
+	rdp_check_memory();
+#else
 	display_init((resolution_t){ 640 + 2 * FB_MARGIN, 480, true }, DEPTH_16_BPP, 2,
 	             GAMMA_NONE, FILTERS_DISABLED);
 	show_whole_frame();
 	rdpq_init();
+#endif
 }
 
 SDL_Surface *SDL_SetVideoMode(int width, int height, int bpp, Uint32 flags)
@@ -101,9 +267,43 @@ SDL_Surface *SDL_SetVideoMode(int width, int height, int bpp, Uint32 flags)
 	screen->pixels = frame_buf;
 	port_screen = screen;
 	video_active = 1;
+#ifdef N64_CPU_DRAW
+	fprintf(stderr, "screen: 640x480 interlaced, 16-bit, two framebuffers; frames drawn by the RDP, without the RSP\n");
+#else
 	fprintf(stderr, "screen: 640x480 interlaced, 16-bit, two framebuffers; frames drawn by the RDP\n");
+#endif
 	return screen;
 }
+
+#ifdef N64_CPU_DRAW
+/* The frame through the palette into fb, as rdpq_tex_blit would: the
+ * palette into TMEM's upper half, then the frame (8-bit) three rows at a
+ * time, 641 texels a row as the frame can start one byte in (frame_shift).
+ * The CPU has written both back from its cache. */
+static void rdp_present(surface_t *fb)
+{
+	int y;
+	rdp_target(fb->buffer, 640, 480);
+	rdp_copy_mode(1);
+	rdp1(RDP_CMD(0x26));
+	rdp1(RDP_CMD(0x3D) | (uint64_t)2 << 51 | (uint64_t)(256 - 1) << 32 | PhysicalAddr(tlut));
+	rdp1(RDP_CMD(0x28));
+	rdp1(RDP_CMD(0x35) | (uint64_t)0x100 << 32 | (uint64_t)7 << 24);   /* tile 7 at TMEM 0x800 */
+	rdp1(RDP_CMD(0x30) | RDP_XY(0, 0) << 32 | (uint64_t)7 << 24 | RDP_XY(255, 0));   /* load the palette */
+	rdp1(RDP_CMD(0x26));
+	rdp1(RDP_CMD(0x3D) | (uint64_t)2 << 53 | (uint64_t)1 << 51 | (uint64_t)(640 - 1) << 32 | PhysicalAddr(frame_buf));
+	rdp1(RDP_CMD(0x28));
+	rdp1(RDP_CMD(0x35) | (uint64_t)2 << 53 | (uint64_t)1 << 51 | (uint64_t)81 << 41);   /* tile 0: CI8, rows of 81 words */
+	for (y = 0; y < 480; y += 3) {
+		int n = 480 - y < 3 ? 480 - y : 3;
+		rdp1(RDP_CMD(0x26));
+		rdp1(RDP_CMD(0x34) | RDP_XY(0, y) << 32 | RDP_XY(640, y + n - 1));
+		rdp_copy_rect(0, y, 640, y + n, frame_shift, y);
+	}
+	rdp1(RDP_CMD(0x29));                /* sync full */
+	rdp_run();
+}
+#endif
 
 static void record_present(void)
 {
@@ -128,6 +328,11 @@ void SDL_UpdateRect(SDL_Surface *s, Sint32 x, Sint32 y, Uint32 w, Uint32 h)
 	data_cache_hit_writeback(tlut, sizeof(tlut));
 
 	fb = display_get();             /* waits for a framebuffer that's free */
+#ifdef N64_CPU_DRAW
+	(void)frame;
+	rdp_present(fb);
+	display_show(fb);
+#else
 	rdpq_attach(fb, NULL);
 	rdpq_set_mode_copy(false);
 	rdpq_mode_tlut(TLUT_RGBA16);
@@ -138,6 +343,7 @@ void SDL_UpdateRect(SDL_Surface *s, Sint32 x, Sint32 y, Uint32 w, Uint32 h)
 	rdpq_tex_blit(&frame, FB_MARGIN, 0, &(rdpq_blitparms_t){ .s0 = frame_shift, .width = 640, .height = 480 });
 	rdpq_detach_show();
 	rspq_wait();                    /* the frame can be drawn on again from here */
+#endif
 	last_fb = fb;
 	n64_ticks_video += get_ticks() - t0;
 	record_present();
@@ -162,6 +368,25 @@ int SDL_SetPalette(SDL_Surface *s, int flags, SDL_Color *colors, int first, int 
 	return 1;
 }
 
+/* Copies a row of a blit.  The map is 32x32 tiles, so 32-byte rows,
+ * mostly not on 8-byte boundaries: the VR4300's unaligned loads and stores
+ * (which GCC uses for the unaligned type) copy 8 bytes in four
+ * instructions, without newlib memcpy's work per call.  It matters where
+ * the CPU draws the map, as meritous-compat.z64 does in some emulators,
+ * which count each instruction alike: about 10,000 rows a frame. */
+typedef uint64_t u64_unaligned __attribute__((aligned(1), may_alias));
+
+void n64_copy_row(void *dst, const void *src, int n)
+{
+	Uint8 *d = dst;
+	const Uint8 *s = src;
+	while (n >= 8) {
+		*(u64_unaligned *)d = *(const u64_unaligned *)s;
+		d += 8; s += 8; n -= 8;
+	}
+	while (n-- > 0) *d++ = *s++;
+}
+
 /* ------------------------------------------------------------------ */
 /* Test hooks */
 
@@ -172,6 +397,15 @@ long port_video_verify(void)
 	long diff = 0;
 	int x, y;
 	if (!video_active || last_fb == NULL) return -1;
+#ifdef N64_CPU_DRAW
+	for (y = 0; y < screen->h; y++) {
+		const uint16_t *row = (const uint16_t *)((const uint8_t *)last_fb->buffer + y * last_fb->stride);
+		const Uint8 *src = (const Uint8 *)screen->pixels + y * screen->pitch;
+		for (x = 0; x < screen->w; x++)
+			diff += row[x] != tlut[src[x]];
+	}
+	return diff;
+#else
 	rspq_wait();
 	for (y = 0; y < screen->h; y++) {
 		const uint16_t *row = (const uint16_t *)((const uint8_t *)last_fb->buffer + y * last_fb->stride);
@@ -182,11 +416,16 @@ long port_video_verify(void)
 			diff += (row[x] >> 1) != 0 || (row[FB_MARGIN + screen->w + x] >> 1) != 0;
 	}
 	return diff;
+#endif
 }
 
 const char *port_video_info(void)
 {
+#ifdef N64_CPU_DRAW
+	return "CI8 frame through the RDP's TLUT (commands from the CPU), 640x480 interlaced, 16-bit";
+#else
 	return "CI8 frame through the RDP's TLUT, 640x480 interlaced, 16-bit, the whole frame shown";
+#endif
 }
 
 static void put16(uint8_t *p, unsigned v) { p[0] = v; p[1] = v >> 8; }
@@ -306,10 +545,15 @@ static void hw_flush_copies(void);
 
 static void hw_attach(void)
 {
-	surface_t view;
 	data_cache_hit_writeback_invalidate(frame_buf, 640 * FRAME_BUF_ROWS);
-	view = surface_make(frame_buf, FMT_RGBA16, 320, FRAME_BUF_ROWS, 640);
-	rdpq_attach(&view, NULL);
+#ifdef N64_CPU_DRAW
+	rdp_target(frame_buf, 320, FRAME_BUF_ROWS);
+#else
+	{
+		surface_t view = surface_make(frame_buf, FMT_RGBA16, 320, FRAME_BUF_ROWS, 640);
+		rdpq_attach(&view, NULL);
+	}
+#endif
 	hw_mode = HW_NONE;
 	hw_attached = 1;
 }
@@ -320,7 +564,12 @@ static void hw_finish(void)
 	int i, r;
 	if (!hw_attached) return;
 	hw_flush_copies();
+#ifdef N64_CPU_DRAW
+	rdp1(RDP_CMD(0x29));                /* sync full */
+	rdp_run();
+#else
 	rdpq_detach_wait();
+#endif
 	hw_attached = 0;
 	for (i = 0; i < hw_ncolumns; i++) {
 		struct hw_column *c = &hw_columns[i];
@@ -373,9 +622,48 @@ static void hw_record(SDL_Surface *src, int sx, int sy, int w, int h, int dx, in
 	hw_nops++;
 }
 
+#ifdef N64_CPU_DRAW
+/* Where the RDP's drawing doesn't reach memory, the CPU draws the map,
+ * through the same hooks, with less work than the shared code would do:
+ * those emulators count each instruction alike, at about a third of the
+ * N64's speed, and the map is most of a frame's drawing.  The whole-frame
+ * fill is left out, as the map's tiles (21 by 16 of them, whatever the
+ * scroll) cover it all, and tile rows are copied inline. */
+static int cpu_map;
+
+static void cpu_map_blit(SDL_Surface *src, int sx, int sy, int w, int h, int dx, int dy)
+{
+	const Uint8 *s = (const Uint8 *)src->pixels + sy * src->pitch + sx;
+	Uint8 *d = (Uint8 *)screen->pixels + dy * 640 + dx;
+	int r;
+	if (w == 32 && ((uintptr_t)s & 7) == 0 && (src->pitch & 7) == 0) {
+		for (r = 0; r < h; r++, s += src->pitch, d += 640) {
+			const uint64_t *q = (const uint64_t *)s;
+			uint64_t a = q[0], b = q[1], c = q[2], e = q[3];
+			((u64_unaligned *)d)[0] = a;
+			((u64_unaligned *)d)[1] = b;
+			((u64_unaligned *)d)[2] = c;
+			((u64_unaligned *)d)[3] = e;
+		}
+	} else {
+		for (r = 0; r < h; r++, s += src->pitch, d += 640) n64_copy_row(d, s, w);
+	}
+}
+#endif
+
 void port_hw_begin(int scroll_x)
 {
 	if (!video_active || port_hw_active) return;
+#ifdef N64_CPU_DRAW
+	if (!rdp_reaches_memory) {
+		frame_shift = 0;
+		screen->pixels = frame_buf;
+		hw_nops = 0;
+		cpu_map = 1;
+		port_hw_active = 1;
+		return;
+	}
+#endif
 	/* The map's tiles are drawn at x = 32 * n - scroll_x % 32: when that's
 	 * odd, the frame starts at the buffer's second byte, so that they
 	 * start on even bytes.  The map is drawn whole over the old frame. */
@@ -390,8 +678,18 @@ void port_hw_begin(int scroll_x)
 
 void port_hw_fill(int x, int y, int w, int h, Uint8 color)
 {
+#ifndef N64_CPU_DRAW
 	extern void __rdpq_write8_syncchange(uint32_t cmd_id, uint32_t arg0, uint32_t arg1, uint32_t autosync);
+#endif
 	hw_record(NULL, 0, 0, w, h, x, y, color);
+#ifdef N64_CPU_DRAW
+	if (cpu_map) {
+		int r;
+		if (x == 0 && y == 0 && w == 640 && h == 480) return;   /* the tiles cover it */
+		for (r = 0; r < h; r++) memset((Uint8 *)screen->pixels + (y + r) * 640 + x, color, w);
+		return;
+	}
+#endif
 	if (x != 0 || y != 0 || w != 640 || h != 480 || hw_ncolumns > 0) {
 		/* Only a fill of the whole frame (as the map's) is the RDP's:
 		 * filling the buffer whole is right however the frame lies in it. */
@@ -406,15 +704,27 @@ void port_hw_fill(int x, int y, int w, int h, Uint8 color)
 	 * index in each of its four bytes.  (rdpq_set_fill_color converts a
 	 * colour for the image's format.) */
 	if (hw_mode != HW_FILL) {
+#ifdef N64_CPU_DRAW
+		rdp_fill_mode();
+#else
 		rdpq_set_mode_fill(RGBA32(0, 0, 0, 0));
+#endif
 		hw_mode = HW_FILL;
 		hw_fill_color = ~color;
 	}
 	if (color != hw_fill_color) {
+#ifdef N64_CPU_DRAW
+		rdp_fill_color(color * 0x01010101u);
+#else
 		__rdpq_write8_syncchange(RDPQ_CMD_SET_FILL_COLOR, 0, color * 0x01010101u, AUTOSYNC_PIPE);
+#endif
 		hw_fill_color = color;
 	}
+#ifdef N64_CPU_DRAW
+	rdp_fill_rect(0, 0, 320, FRAME_BUF_ROWS);
+#else
 	rdpq_fill_rectangle(0, 0, 320, FRAME_BUF_ROWS);
+#endif
 }
 
 /* The RDP reads textures whose rows are at most 1024 texels apart, with
@@ -457,6 +767,19 @@ static Uint8 *hw_banded(SDL_Surface *src)
  * wherever it's used.  Copies that don't fit in such a block are blitted
  * as they come. */
 struct hw_copy { const surface_t *tex; int s, t, w, h, x, y, next; };
+
+/* The RDP's copies: through rdpq, or the CPU's own commands. */
+#ifdef N64_CPU_DRAW
+#define HW_BLIT(tex, x, y, s, t, w, h)  rdp_blit16(tex, x, y, s, t, w, h)
+#define HW_LOAD_BLOCK(tex, s, t)        rdp_load16(tex, s, t, (s) + 16, (t) + 32)
+#define HW_RECT(x, y, w, h, s, t)       rdp_copy_rect(x, y, (x) + (w), (y) + (h), s, t)
+#define HW_COPY_MODE()                  rdp_copy_mode(0)
+#else
+#define HW_BLIT(tex, x, y, s, t, w, h)  rdpq_tex_blit(tex, x, y, &(rdpq_blitparms_t){ .s0 = (s), .t0 = (t), .width = (w), .height = (h) })
+#define HW_LOAD_BLOCK(tex, s, t)        rdpq_tex_upload_sub(TILE0, tex, NULL, s, t, (s) + 16, (t) + 32)
+#define HW_RECT(x, y, w, h, s, t)       rdpq_texture_rectangle(TILE0, x, y, (x) + (w), (y) + (h), s, t)
+#define HW_COPY_MODE()                  rdpq_set_mode_copy(false)
+#endif
 #define HW_MAX_COPIES 512
 #define HW_MAX_BLOCKS 128
 static struct hw_copy hw_copies[HW_MAX_COPIES];
@@ -467,7 +790,7 @@ static int hw_ntexs = 0;
 static void hw_copy_mode(void)
 {
 	if (hw_mode != HW_COPY) {
-		rdpq_set_mode_copy(false);
+		HW_COPY_MODE();
 		hw_mode = HW_COPY;
 	}
 }
@@ -487,7 +810,7 @@ static void hw_flush_copies(void)
 			if (blocks[b].tex == c->tex && blocks[b].s == s && blocks[b].t == t) break;
 		if (b == nblocks) {
 			if (nblocks == HW_MAX_BLOCKS) {         /* (not with the map) */
-				rdpq_tex_blit(c->tex, c->x, c->y, &(rdpq_blitparms_t){ .s0 = c->s, .t0 = c->t, .width = c->w, .height = c->h });
+				HW_BLIT(c->tex, c->x, c->y, c->s, c->t, c->w, c->h);
 				continue;
 			}
 			blocks[b].tex = c->tex;
@@ -501,10 +824,10 @@ static void hw_flush_copies(void)
 		blocks[b].last = i;
 	}
 	for (b = 0; b < nblocks; b++) {
-		rdpq_tex_upload_sub(TILE0, blocks[b].tex, NULL, blocks[b].s, blocks[b].t, blocks[b].s + 16, blocks[b].t + 32);
+		HW_LOAD_BLOCK(blocks[b].tex, blocks[b].s, blocks[b].t);
 		for (i = blocks[b].first; i >= 0; i = hw_copies[i].next) {
 			struct hw_copy *c = &hw_copies[i];
-			rdpq_texture_rectangle(TILE0, c->x, c->y, c->x + c->w, c->y + c->h, c->s, c->t);
+			HW_RECT(c->x, c->y, c->w, c->h, c->s, c->t);
 		}
 	}
 	hw_ncopies = 0;
@@ -519,7 +842,7 @@ static void hw_copy_pairs(surface_t *tex, int sx, int sy, int w, int h, int bx, 
 	int bs = s & ~15, bt = t & ~31;
 	if (s + w2 > bs + 16 || t + h > bt + 32 || bs + 16 > tex->width || bt + 32 > tex->height) {
 		hw_copy_mode();
-		rdpq_tex_blit(tex, bx / 2, dy, &(rdpq_blitparms_t){ .s0 = s, .t0 = t, .width = w2, .height = h });
+		HW_BLIT(tex, bx / 2, dy, s, t, w2, h);
 		return;
 	}
 	for (i = 0; i < hw_ntexs; i++)
@@ -562,6 +885,12 @@ void port_hw_blit(SDL_Surface *src, int sx, int sy, int w, int h, int dx, int dy
 	int a0 = (b0 + 1) & ~1, a1 = b1 & ~1;     /* the whole pairs among them */
 
 	hw_record(src, sx, sy, w, h, dx, dy, 0);
+#ifdef N64_CPU_DRAW
+	if (cpu_map) {
+		cpu_map_blit(src, sx, sy, w, h, dx, dy);
+		return;
+	}
+#endif
 	if (src->pitch > HW_BAND) banded = hw_banded(src);
 	if (((b0 ^ sx) & 1) || (src->pitch > HW_BAND ? banded == NULL : (src->pitch & 7) != 0)) {
 		hw_cpu_blit(src, sx, sy, w, h, dx, dy);   /* can't be paired up */
@@ -631,6 +960,13 @@ void port_hw_end(void)
 {
 	if (!port_hw_active) return;
 	port_hw_active = 0;
+#ifdef N64_CPU_DRAW
+	if (cpu_map) {
+		cpu_map = 0;
+		if (hw_verify) hw_check();
+		return;
+	}
+#endif
 	hw_finish();
 	if (hw_verify) hw_check();
 }

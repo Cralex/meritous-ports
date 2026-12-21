@@ -12,7 +12,7 @@
 | Nintendo GameCube | [`ports/gamecube`](ports/gamecube/README.md) | Dolphin | a `.dol` |
 | Nintendo Wii (Homebrew Channel) | [`ports/wii`](ports/wii/README.md) | Dolphin | an `apps/meritous` folder |
 | Sony PlayStation 2 | [`ports/ps2`](ports/ps2/README.md) | PCSX2 | a `.elf` |
-| Nintendo 64 with the Expansion Pak (experimental) | [`ports/n64`](ports/n64/README.md) | ares | two `.z64` ROMs, saving in SRAM or FlashRAM |
+| Nintendo 64 with the Expansion Pak (experimental) | [`ports/n64`](ports/n64/README.md) | ares, RetroArch | three `.z64` ROMs: saving in SRAM or FlashRAM, and one for emulators that can't run libdragon's RSP code |
 | Nintendo DSi and 3DS, in DSi mode (experimental) | [`ports/nds`](ports/nds/README.md) | melonDS | a `.nds` |
 
 None has been tried on real hardware yet.

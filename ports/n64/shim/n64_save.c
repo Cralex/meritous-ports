@@ -24,6 +24,14 @@
  * through the 128 KB, so at start-up four places are written and read back
  * to check that the whole 128 KB is there (sram_probe).
  *
+ * Emulators that look a game up in a list of retail games (mupen64plus's
+ * descendants, such as RetroArch's Mupen64Plus-Next and ParaLLEl-N64)
+ * give a ROM whose header asks for SRAM the 32 KB retail games had.
+ * With only 32 KB (meritous-compat.z64 asks for that), the slots are 16 KB
+ * each; a save that doesn't fit one (late in a long game) takes the
+ * whole 32 KB from slot 0's place, so while it's being written there's no
+ * earlier save to fall back on.
+ *
  * FlashRAM takes commands written to 0x08010000.  It is read by DMA in its
  * read mode, erased in sectors of 16 KB (bits go to 1) and written in pages
  * of 128 bytes (bits go to 0), each loaded into the chip's page buffer by DMA
@@ -49,18 +57,17 @@
 
 #define SAVE_ADDR  0x08000000u           /* SRAM, or FlashRAM's data and status */
 #define FLASH_CMD  0x08010000u           /* FlashRAM's command register */
-#define SAVE_SIZE  (128 * 1024)
 #define SLOT_SIZE  (64 * 1024)
+#define SLOT32     (16 * 1024)          /* with 32 KB of SRAM */
 #define HEAD_LEN   16
 #define PROBE_LEN  16                   /* sram_probe */
-#define DATA_MAX   (SLOT_SIZE - HEAD_LEN)
 
 #define FLASH_PAGE    128
 #define FLASH_SECTOR  (16 * 1024)
 
 #define PI_REG(off) (*(volatile uint32_t *)(0xA4600000u + (off)))
 
-enum { MEM_NONE, MEM_SRAM, MEM_FLASH };
+enum { MEM_NONE, MEM_SRAM, MEM_SRAM32, MEM_FLASH };
 static int mem = -1;                    /* -1: not checked yet */
 static int flash_halved;                /* the chip reads in 16-bit units */
 
@@ -92,10 +99,11 @@ static void pi_write(uint32_t addr, const void *buf, size_t len)
 /* ------------------------------------------------------------------ */
 /* SRAM */
 
-/* Whether the whole 128 KB of SRAM is there: the last 16 bytes of each
- * 32 KB are kept, given different contents, read back and put back.  A
- * cartridge without SRAM reads back what the bus last carried, and one
- * with 32 KB shows the last write at all four places. */
+/* How much SRAM is there, in KB (128, 32 or 0).  For 128 KB, the last 16
+ * bytes of each 32 KB are kept, given different contents, read back and
+ * put back.  A cartridge without SRAM reads back what the bus last
+ * carried, and one with 32 KB shows the last write at all four places;
+ * failing that, the first 32 KB is checked alone the same way. */
 static int sram_probe(void)
 {
 	static uint8_t keep[4][PROBE_LEN] __attribute__((aligned(16)));
@@ -120,8 +128,20 @@ static int sram_probe(void)
 			if (back[j] != (uint8_t)(0xA5 ^ (i * 37) ^ (j * 11))) ok = 0;
 	}
 	for (i = 0; i < 4; i++) pi_write(SAVE_ADDR + (i + 1) * 32768 - PROBE_LEN, keep[i], PROBE_LEN);
-	fprintf(stderr, "save: %s\n", ok ? "128 KB of SRAM" : "no 128 KB SRAM on the cartridge");
-	return ok;
+	if (ok) {
+		fprintf(stderr, "save: 128 KB of SRAM\n");
+		return 128;
+	}
+	ok = 1;
+	pi_read(SAVE_ADDR + 32768 - PROBE_LEN, keep[0], PROBE_LEN);
+	for (j = 0; j < PROBE_LEN; j++) probe[j] = (uint8_t)(0x5A ^ (j * 13));
+	pi_write(SAVE_ADDR + 32768 - PROBE_LEN, probe, PROBE_LEN);
+	pi_read(SAVE_ADDR + 32768 - PROBE_LEN, back, PROBE_LEN);
+	for (j = 0; j < PROBE_LEN; j++)
+		if (back[j] != (uint8_t)(0x5A ^ (j * 13))) ok = 0;
+	pi_write(SAVE_ADDR + 32768 - PROBE_LEN, keep[0], PROBE_LEN);
+	fprintf(stderr, "save: %s\n", ok ? "32 KB of SRAM (slots of 16 KB)" : "no SRAM on the cartridge");
+	return ok ? 32 : 0;
 }
 
 /* ------------------------------------------------------------------ */
@@ -208,21 +228,33 @@ static int flash_program(int page, const uint8_t *data)
 /* Either */
 
 /* Whether the save memory the ROM's header asks for is there.  The
- * header's byte 0x3F holds the save type in its top 4 bits: 5 is FlashRAM
- * and 6 SRAM of 128 KB. */
+ * header's byte 0x3F holds the save type in its top 4 bits: 3 is SRAM of
+ * 32 KB, 5 FlashRAM and 6 SRAM of 128 KB.  Where 128 KB was asked for and
+ * only 32 KB is there, the 32 KB is used. */
 static int mem_check(void)
 {
-	int type;
+	int type, kb;
 	if (mem >= 0) return mem != MEM_NONE;
 	dma_wait();
 	type = (io_read(0x1000003C) >> 4) & 15;
-	if (type == 6) mem = sram_probe() ? MEM_SRAM : MEM_NONE;
-	else if (type == 5) mem = flash_probe() ? MEM_FLASH : MEM_NONE;
+	if (type == 6 || type == 3) {
+		kb = sram_probe();
+		mem = kb == 128 && type == 6 ? MEM_SRAM : kb ? MEM_SRAM32 : MEM_NONE;
+	} else if (type == 5) mem = flash_probe() ? MEM_FLASH : MEM_NONE;
 	else {
 		fprintf(stderr, "save: the ROM's header asks for no save memory this port uses (type %d)\n", type);
 		mem = MEM_NONE;
 	}
 	return mem != MEM_NONE;
+}
+
+/* Where slot i starts, and the most data it can hold: with 32 KB of SRAM,
+ * slot 0 can also take the whole 32 KB. */
+static uint32_t slot_at(int i) { return i * (mem == MEM_SRAM32 ? SLOT32 : SLOT_SIZE); }
+static uint32_t slot_max(int i)
+{
+	if (mem == MEM_SRAM32) return (i == 0 ? 2 * SLOT32 : SLOT32) - HEAD_LEN;
+	return SLOT_SIZE - HEAD_LEN;
 }
 
 static void mem_read(uint32_t off, uint8_t *buf, size_t len)
@@ -253,8 +285,8 @@ static int mem_write_slot(int i, const uint8_t *img, size_t len)
 		return 0;
 	}
 	len = (len + 15) & ~15u;
-	pi_write(SAVE_ADDR + i * SLOT_SIZE + HEAD_LEN, img + HEAD_LEN, len - HEAD_LEN);
-	pi_write(SAVE_ADDR + i * SLOT_SIZE, img, HEAD_LEN);
+	pi_write(SAVE_ADDR + slot_at(i) + HEAD_LEN, img + HEAD_LEN, len - HEAD_LEN);
+	pi_write(SAVE_ADDR + slot_at(i), img, HEAD_LEN);
 	return 0;
 }
 
@@ -274,15 +306,15 @@ static uint8_t *read_slot(int i, struct slot *s)
 	uint8_t *data;
 
 	s->valid = 0;
-	mem_read(i * SLOT_SIZE, head, HEAD_LEN);
+	mem_read(slot_at(i), head, HEAD_LEN);
 	if (memcmp(head, "MRTS", 4) != 0) return NULL;
 	s->seq = get32(head + 4);
 	s->len = get32(head + 8);
 	s->crc = get32(head + 12);
-	if (s->len == 0 || s->len > DATA_MAX) return NULL;
+	if (s->len == 0 || s->len > slot_max(i)) return NULL;
 	data = memalign(16, (s->len + 15) & ~15u);
 	if (data == NULL) return NULL;
-	mem_read(i * SLOT_SIZE + HEAD_LEN, data, (s->len + 15) & ~15u);
+	mem_read(slot_at(i) + HEAD_LEN, data, (s->len + 15) & ~15u);
 	if (crc32(0L, data, s->len) != s->crc) {
 		fprintf(stderr, "save: slot %d is damaged\n", i);
 		free(data);
@@ -369,8 +401,9 @@ int port_save_store(const char *name, const void *data, size_t len)
 		show_notice("No save memory on this cartridge:", "the game was not saved.");
 		return -1;
 	}
-	if (len > DATA_MAX) {
-		snprintf(msg, sizeof(msg), "(%lu KB; there's room for %d KB.)", (unsigned long)(len + 1023) / 1024, DATA_MAX / 1024);
+	if (len > slot_max(0)) {
+		snprintf(msg, sizeof(msg), "(%lu KB; there's room for %lu KB.)", (unsigned long)(len + 1023) / 1024,
+		         (unsigned long)(slot_max(0) + HEAD_LEN) / 1024);
 		show_notice("The save is too big: the game was not saved.", msg);
 		return -1;
 	}
@@ -385,6 +418,7 @@ int port_save_store(const char *name, const void *data, size_t len)
 
 	cur = newest(s, NULL);
 	to = cur == 0 ? 1 : 0;
+	if (len > slot_max(to)) to = 0;     /* with 32 KB of SRAM, a save over 16 KB */
 	seq = cur >= 0 ? s[cur].seq + 1 : 1;
 	memcpy(img, "MRTS", 4);
 	put32(img + 4, seq);

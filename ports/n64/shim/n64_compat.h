@@ -16,4 +16,9 @@ FILE  *n64_fopen(const char *path, const char *mode);
 
 #define fopen  n64_fopen
 
+/* Rows of blits (ports/common/shim/surface.c), 8 bytes at a time at any
+ * alignment (n64_video.c). */
+void n64_copy_row(void *dst, const void *src, int n);
+#define PORT_COPY_ROW n64_copy_row
+
 #endif

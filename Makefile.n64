@@ -3,12 +3,16 @@
 #   Pak) with libdragon.
 #
 #   make -f Makefile.n64          builds build-n64/meritous.z64 (saves in
-#                                 128 KB of SRAM) and meritous-flash.z64
-#                                 (saves in FlashRAM)
+#                                 128 KB of SRAM), meritous-flash.z64
+#                                 (saves in FlashRAM) and meritous-compat.z64
+#                                 (without the RSP and RDP, for emulators
+#                                 that can't run libdragon's RSP code;
+#                                 saves in 32 KB of SRAM)
 #   make -f Makefile.n64 test-z64 TEST_SCRIPT=path/to/TEST.TXT
 #                                 builds build-n64/meritous-test.z64,
 #                                 which runs the script; SAVETYPE=flashram
-#                                 makes it save in FlashRAM
+#                                 makes it save in FlashRAM, COMPAT=1
+#                                 makes it the compat build
 #   make -f Makefile.n64 clean
 #
 #   Run it with libdragon installed (N64_INST set), or use
@@ -78,6 +82,9 @@ SHIM_OBJ   = $(addprefix $(B)/shim/,$(addsuffix .o,$(SHIM_SRC)))
 XMP_OBJ    = $(addprefix $(B)/xmp/,$(addsuffix .o,$(XMP_SRC)))
 ZLIB_OBJ   = $(addprefix $(B)/zlib/,$(addsuffix .o,$(ZLIB_SRC)))
 CODE_OBJ   = $(GAME_OBJ) $(COMMON_OBJ) $(SHIM_OBJ) $(B)/libxmp.a $(B)/libz.a
+# The compat build: the same, with the screen drawn by the CPU (N64_CPU_DRAW
+# in n64_video.c).
+COMPAT_OBJ = $(filter-out $(B)/shim/n64_video.o,$(CODE_OBJ)) $(B)/compat/n64_video.o
 SHIM_HDR   = $(wildcard $(C)/shim/*.h) $(wildcard $(N64)/shim/*.h)
 
 # The game's data stays on the cartridge, in a DragonFS image: dat/, with
@@ -87,7 +94,7 @@ DATA_FILES = $(filter-out dat/d/helpfile.txt,$(shell find dat -type f | sort))
 SAVETYPE ?= sram1m
 
 .PHONY: all test-z64 clean
-all: $(B)/meritous.z64 $(B)/meritous-flash.z64
+all: $(B)/meritous.z64 $(B)/meritous-flash.z64 $(B)/meritous-compat.z64
 
 # The game's main() becomes meritous_main(), called by n64_sys.c.
 $(B)/game/levelblit.o: src/levelblit.c $(N64)/shim/n64_compat.h src/keynames.h src/save.h src/savedelta.h
@@ -106,6 +113,10 @@ $(B)/shim/%.o: $(N64)/shim/%.c $(SHIM_HDR) src/keynames.h src/savedelta.h
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_SHIM) -c -o $@ $<
 
+$(B)/compat/n64_video.o: $(N64)/shim/n64_video.c $(SHIM_HDR)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_SHIM) -DN64_CPU_DRAW -c -o $@ $<
+
 $(B)/xmp/%.o: $(TP)/libxmp-lite/src/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_XMP) -c -o $@ $<
@@ -120,16 +131,18 @@ $(B)/libxmp.a: $(XMP_OBJ)
 $(B)/libz.a: $(ZLIB_OBJ)
 	rm -f $@; $(AR) rcs $@ $^
 
-# Linked as n64.mk links (with g++, for libdragon's constructors).
+# Linked as n64.mk links (with g++, for libdragon's constructors): $(1)
+# from the objects $(2).
 define LINK
-	$(N64_CXX) -o $(1) $(CODE_OBJ:%.a=) $(B)/libxmp.a $(B)/libz.a -lc -mabi=o64 \
+	$(N64_CXX) -o $(1) $(2:%.a=) $(B)/libxmp.a $(B)/libz.a -lc -mabi=o64 \
 		$(patsubst %,-Wl$(COMMA)%,$(N64_LDFLAGS)) -Wl,-Map=$(1:.elf=.map)
 	$(N64_SIZE) -G $(1)
 endef
 
 # A ROM: the program (compressed), its symbols (for crash reports) and the
 # data, as n64.mk's %.z64 rule makes them.  Its header asks for the save
-# memory, $(4): sram1m (128 KB of SRAM) or flashram (n64_save.c reads it).
+# memory, $(4): sram1m (128 KB of SRAM), sram256k (32 KB) or flashram
+# (n64_save.c reads it).
 # It's marked region-free: libdragon adapts to NTSC and PAL as it starts.
 define ROM
 	$(N64_SYM) $(1) $(1).sym
@@ -153,7 +166,10 @@ $(B)/data.dfs: $(DATA_FILES) $(N64)/helpfile.txt
 	$(N64_MKDFS) $@ $(B)/fs >/dev/null
 
 $(B)/meritous.elf: $(CODE_OBJ)
-	$(call LINK,$@)
+	$(call LINK,$@,$(CODE_OBJ))
+
+$(B)/meritous-compat.elf: $(COMPAT_OBJ)
+	$(call LINK,$@,$(COMPAT_OBJ))
 
 $(B)/meritous.z64: $(B)/meritous.elf $(B)/data.dfs
 	$(call ROM,$<,$(B)/data.dfs,$@,sram1m)
@@ -163,13 +179,19 @@ $(B)/meritous-flash.z64: $(B)/meritous.z64
 	cp $< $@
 	$(N64_ED64ROMCONFIG) --regionfree --savetype flashram $@
 
+# Without the RSP and RDP, saving in the 32 KB of SRAM that emulators give
+# retail games.
+$(B)/meritous-compat.z64: $(B)/meritous-compat.elf $(B)/data.dfs
+	$(call ROM,$<,$(B)/data.dfs,$@,sram256k)
+
 # A build that also runs a test script, put in the file system as TEST.TXT
 # (see ports/README.md, scripted testing).
-test-z64: $(B)/meritous.elf
+TEST_ELF = $(if $(COMPAT),$(B)/meritous-compat.elf,$(B)/meritous.elf)
+test-z64: $(TEST_ELF)
 	$(call FS,$(B)/test-fs)
 	cp $(TEST_SCRIPT) $(B)/test-fs/TEST.TXT
 	$(N64_MKDFS) $(B)/test-data.dfs $(B)/test-fs >/dev/null
-	cp $(B)/meritous.elf $(B)/meritous-test.elf
+	cp $(TEST_ELF) $(B)/meritous-test.elf
 	$(call ROM,$(B)/meritous-test.elf,$(B)/test-data.dfs,$(B)/meritous-test.z64,$(SAVETYPE))
 
 clean:
