@@ -1,0 +1,176 @@
+#
+#   Makefile.n64-libultra - the N64 port built with libultra and Nintendo's
+#   microcode instead of libdragon, for emulators that only draw what
+#   retail games' microcode sends (GLideN64).  For personal use only: the
+#   ROM contains Nintendo's code and mustn't be shared (see
+#   ports/n64/libultra/README.md).
+#
+#   make -f Makefile.n64-libultra     builds build-n64u/meritous-libultra.z64
+#                                     (saves in 128 KB of FlashRAM;
+#                                     SAVETYPE=sram32k: 32 KB of SRAM)
+#   make -f Makefile.n64-libultra test-z64 TEST_SCRIPT=path/to/TEST.TXT
+#                                     builds build-n64u/meritous-libultra-test.z64
+#   make -f Makefile.n64-libultra clean
+#
+#   MUSIC=0 leaves the music out (dat/m), which leaves the CPU the time
+#   mixing it takes: build-n64u/meritous-libultra-nomusic.z64.
+#
+#   It needs the SDK from n64sdkmod (headers and libraries under /usr), as
+#   in the Docker image ports/n64/libultra/build.sh makes.
+#
+B   = build-n64u
+C   = ports/common
+N64 = ports/n64
+LU  = ports/n64/libultra
+TP  = $(C)/third_party
+
+CC      = mips-n64-gcc
+AS      = mips-n64-gcc
+LD      = mips-n64-ld
+AR      = mips-n64-ar
+OBJCOPY = mips-n64-objcopy
+LIBC_DIR   = $(dir $(shell $(CC) -print-file-name=libc.a))
+LIBGCC_DIR = $(dir $(shell $(CC) -mabi=32 -print-libgcc-file-name))
+SDK_LIB    = /usr/lib/n64
+BOOT       = $(SDK_LIB)/PR/bootcode/boot.6102
+UCODE      = $(SDK_LIB)/PR/rspboot.o $(SDK_LIB)/PR/gspS2DEX2.fifo.o
+
+# o32, as libultra and newlib are built; -mfix4300 for the VR4300's
+# multiplication bug; no small data of our own (-G 0).
+CFLAGS_BASE = -mabi=32 -march=vr4300 -mtune=vr4300 -mfix4300 -G 0 -O2 \
+              -fno-strict-aliasing -fsigned-char -ffunction-sections -fdata-sections
+# The same game options as Makefile.n64, with PORT_HWBLIT for the CPU's
+# fast map drawing (lu_video.c).
+CFLAGS_GAME = $(CFLAGS_BASE) -w -I$(C)/shim -I$(TP)/zlib -include $(N64)/shim/n64_compat.h \
+              -DMERITOUS_PORT_KEYNAMES -DMERITOUS_DREAMCAST_BUTTONS -DMERITOUS_SAVE_WARNING \
+              -DMERITOUS_CONTROLLER_WARNING -DMERITOUS_PORT_HWBLIT \
+              -DMERITOUS_COMPACT_SAVE -DMERITOUS_COMPACT_BASELINE -DMERITOUS_PAUSE_MUSIC \
+              -DMERITOUS_ENDING_LOW_MEMORY
+CFLAGS_COMMON = $(CFLAGS_BASE) -Wno-unused-function -I$(C)/shim -I$(TP)/stb -I$(TP)/zlib \
+              -I$(TP)/libxmp-lite/include/libxmp-lite -DLIBXMP_STATIC -include $(N64)/shim/n64_compat.h \
+              -DPORT_HWBLIT
+CFLAGS_SHIM = $(CFLAGS_BASE) -Wall -I$(C)/shim -I$(N64)/shim -I$(LU) -I$(TP)/stb -I$(TP)/zlib -Isrc \
+              -DMERITOUS_PORT_KEYNAMES -DPORT_HWBLIT -DMERITOUS_COMPACT_SAVE -DN64_LIBULTRA
+CFLAGS_LU   = $(CFLAGS_SHIM) -I/usr/include/n64 -D_LANGUAGE_C -D_MIPS_SZLONG=32 -D_MIPS_SZINT=32 \
+              -D_FINALROM -DNDEBUG -DF3DEX_GBI_2
+CFLAGS_XMP  = $(CFLAGS_BASE) -w -DLIBXMP_CORE_PLAYER -DLIBXMP_CORE_DISABLE_IT \
+              -DLIBXMP_STATIC -I$(TP)/libxmp-lite/include/libxmp-lite -I$(TP)/libxmp-lite/src
+CFLAGS_ZLIB = $(CFLAGS_BASE) -w -DHAVE_UNISTD_H
+
+GAME_SRC   = levelblit mapgen demon gamemap tiles save help audio boss ending gamepad savedelta
+COMMON_SRC = events surface mixer image test
+SHIM_SRC   = n64_audio n64_save
+LU_SRC     = lu_sys lu_video lu_dragon
+XMP_SRC    = virtual format period player read_event misc dataio lfo scan control \
+             filter effects flow mixer mix_all load_helpers load filetype hio smix \
+             memio rng loaders/common loaders/sample loaders/xm_load \
+             loaders/mod_load loaders/s3m_load
+ZLIB_SRC   = adler32 compress crc32 deflate inflate inffast inftrees trees zutil \
+             gzlib gzread gzwrite gzclose
+
+GAME_OBJ   = $(addprefix $(B)/game/,$(addsuffix .o,$(GAME_SRC)))
+COMMON_OBJ = $(addprefix $(B)/common/,$(addsuffix .o,$(COMMON_SRC)))
+SHIM_OBJ   = $(addprefix $(B)/shim/,$(addsuffix .o,$(SHIM_SRC)))
+LU_OBJ     = $(addprefix $(B)/lu/,$(addsuffix .o,$(LU_SRC))) $(B)/lu/lu_entry.o
+XMP_OBJ    = $(addprefix $(B)/xmp/,$(addsuffix .o,$(XMP_SRC)))
+ZLIB_OBJ   = $(addprefix $(B)/zlib/,$(addsuffix .o,$(ZLIB_SRC)))
+CODE_OBJ   = $(B)/lu/lu_header.o $(B)/lu/boot6102.o $(LU_OBJ) $(GAME_OBJ) $(COMMON_OBJ) $(SHIM_OBJ)
+SHIM_HDR   = $(wildcard $(C)/shim/*.h) $(wildcard $(N64)/shim/*.h) $(wildcard $(LU)/*.h)
+
+DATA_FILES = $(filter-out dat/d/helpfile.txt,$(shell find dat -type f | sort))
+
+MUSIC ?= 1
+ROM_NAME = meritous-libultra$(if $(filter 0,$(MUSIC)),-nomusic)
+DATA_DIR = $(B)/data$(if $(filter 0,$(MUSIC)),-nomusic)
+
+.PHONY: all test-z64 clean
+all: $(B)/$(ROM_NAME).z64
+
+$(B)/game/levelblit.o: src/levelblit.c $(N64)/shim/n64_compat.h src/keynames.h src/save.h src/savedelta.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_GAME) -Dmain=meritous_main -c -o $@ $<
+
+$(B)/game/%.o: src/%.c $(N64)/shim/n64_compat.h src/keynames.h src/savedelta.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_GAME) -c -o $@ $<
+
+$(B)/common/%.o: $(C)/shim/%.c $(SHIM_HDR)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_COMMON) -c -o $@ $<
+
+$(B)/shim/%.o: $(N64)/shim/%.c $(SHIM_HDR) src/keynames.h src/savedelta.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_SHIM) -c -o $@ $<
+
+$(B)/lu/%.o: $(LU)/%.c $(SHIM_HDR) src/keynames.h src/savedelta.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_LU) -c -o $@ $<
+
+$(B)/lu/%.o: $(LU)/%.s
+	@mkdir -p $(dir $@)
+	$(AS) -mabi=32 -march=vr4300 -G 0 -c -x assembler-with-cpp -o $@ $<
+
+# The header asks for the save memory: 128 KB of FlashRAM, which
+# Mupen64Plus-Next gives a ROM it doesn't know, or with SAVETYPE=sram32k
+# 32 KB of SRAM.  It's rebuilt each time.
+.PHONY: FORCE
+$(B)/lu/lu_header.o: $(LU)/lu_header.s FORCE
+	@mkdir -p $(dir $@)
+	$(AS) -mabi=32 -march=vr4300 -G 0 -c -x assembler-with-cpp \
+		$(if $(filter sram32k,$(SAVETYPE)),,-DLU_SAVETYPE=5) -o $@ $<
+
+$(B)/lu/boot6102.o: $(BOOT)
+	@mkdir -p $(dir $@)
+	$(OBJCOPY) -I binary -O elf32-bigmips -B mips --rename-section .data=.data $< $@
+
+$(B)/xmp/%.o: $(TP)/libxmp-lite/src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_XMP) -c -o $@ $<
+
+$(B)/zlib/%.o: $(TP)/zlib/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_ZLIB) -c -o $@ $<
+
+$(B)/libxmp.a: $(XMP_OBJ)
+	rm -f $@; $(AR) rcs $@ $^
+
+$(B)/libz.a: $(ZLIB_OBJ)
+	rm -f $@; $(AR) rcs $@ $^
+
+# The game's data as an archive (mkarchive.py), with the help file that
+# names the N64 controller's buttons, and the test script if any: $(1)
+# the folder to gather it in, $(2) the archive's object.
+define DATA
+	rm -rf $(1); mkdir -p $(1)
+	cp -R dat $(1)/
+	cp $(N64)/helpfile.txt $(1)/dat/d/helpfile.txt
+	$(if $(filter 0,$(MUSIC)),find $(1)/dat/m -type f ! -name README.md -delete)
+	$(if $(3),cp $(3) $(1)/TEST.TXT)
+	python3 $(LU)/mkarchive.py $(1).bin $(1)
+	cd $(dir $(1)) && $(OBJCOPY) -I binary -O elf32-bigmips -B mips $(notdir $(1)).bin $(notdir $(2))
+endef
+
+$(DATA_DIR)/lu_data.o: $(DATA_FILES) $(N64)/helpfile.txt $(LU)/mkarchive.py
+	@mkdir -p $(DATA_DIR)
+	$(call DATA,$(DATA_DIR)/fs,$@)
+
+# $(1): the ELF, from the data object $(2); then the ROM, $(3).
+define LINK
+	$(LD) -T $(LU)/lu.ld --gc-sections -Map=$(1:.elf=.map) -o $(1) $(CODE_OBJ) $(2) $(UCODE) \
+		--start-group $(B)/libxmp.a $(B)/libz.a -L$(SDK_LIB) -lultra_rom \
+		-L$(LIBC_DIR) -lc -lm -L$(LIBGCC_DIR) -lgcc --end-group
+	$(OBJCOPY) -O binary --gap-fill=0xFF $(1) $(3)
+	python3 -c "import sys; f=open(sys.argv[1],'r+b'); n=f.seek(0,2); f.write(b'\xff'*((max(n,0x101000)+0xFFFFF)//0x100000*0x100000-n))" $(3)
+	makemask $(3)
+endef
+
+$(B)/$(ROM_NAME).z64: $(CODE_OBJ) $(DATA_DIR)/lu_data.o $(B)/libxmp.a $(B)/libz.a $(LU)/lu.ld
+	$(call LINK,$(B)/$(ROM_NAME).elf,$(DATA_DIR)/lu_data.o,$@)
+
+test-z64: $(CODE_OBJ) $(B)/libxmp.a $(B)/libz.a $(LU)/lu.ld
+	@mkdir -p $(B)/test
+	$(call DATA,$(B)/test/fs,$(B)/test/lu_data.o,$(TEST_SCRIPT))
+	$(call LINK,$(B)/meritous-libultra-test.elf,$(B)/test/lu_data.o,$(B)/meritous-libultra-test.z64)
+
+clean:
+	rm -rf $(B)

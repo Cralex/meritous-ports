@@ -21,7 +21,11 @@
 #include <string.h>
 #include <malloc.h>
 
+#ifdef N64_LIBULTRA
+#include "lu_dragon.h"       /* the libultra build (ports/n64/libultra) */
+#else
 #include <libdragon.h>
+#endif
 
 #include "SDL.h"
 #include "port.h"

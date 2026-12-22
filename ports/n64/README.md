@@ -2,7 +2,7 @@
 
 This directory holds the N64 port of Meritous, built with [libdragon](https://github.com/DragonMinded/libdragon). The game and its data are one ROM, built twice for two kinds of cartridge save memory: `meritous.z64` saves in 128 KB of SRAM, and `meritous-flash.z64` in 128 KB of FlashRAM. A third ROM, `meritous-compat.z64`, is for emulators that can't run libdragon's code for the RSP (see [Other emulators](#other-emulators)). They all need the Expansion Pak.
 
-**Status:** experimental. In ares it plays at the game's full speed (30 frames a second) with sound, and saves and continues. `meritous-compat.z64` does the same in RetroArch's ParaLLEl-N64, at about 28 frames a second. Neither shows a picture in Mupen64Plus-Next with GLideN64, its usual renderer. It hasn't been tried on a real N64 or a flash cartridge.
+**Status:** experimental. In ares it plays at the game's full speed (30 frames a second) with sound, and saves and continues. `meritous-compat.z64` plays and saves in RetroArch's Mupen64Plus-Next, with GLideN64, its usual renderer, as well as with angrylion, and in ParaLLEl-N64. It hasn't been tried on a real N64 or a flash cartridge.
 
 ## Building
 
@@ -34,16 +34,16 @@ Without the Expansion Pak, the game says it needs one and stops. The ROMs' heade
 
 It saves in 32 KB of SRAM, which these emulators give a ROM whose header asks for SRAM (see [Saving](#saving)).
 
-Tried in RetroArch 1.22.2 on macOS, with the cores' nightly builds:
+Tried in RetroArch 1.22.2 on macOS, with the cores' nightly builds, except GLideN64 (see below):
 
 | Core, renderer | `meritous.z64` | `meritous-compat.z64` |
 |---|---|---|
 | ParaLLEl-N64, automatic (an HLE renderer here) | black screen | plays, about 28 frames a second; the CPU draws the map; text a little blurred, as the renderer blends the frame's two fields |
 | ParaLLEl-N64, angrylion, with the cxd4 RSP | plays, about 24 frames a second | plays; the RDP draws the map |
-| Mupen64Plus-Next, GLideN64 (its usual setting) | the core crashes (in its HLE RSP) | runs at about 28 frames a second and saves, but shows only black |
+| Mupen64Plus-Next, GLideN64 (its usual setting) | the core crashes (in its HLE RSP) | plays, with frame-buffer emulation on or off; the CPU draws the map |
 | Mupen64Plus-Next, angrylion (HLE RSP) | the core crashes with the HLE RSP; libdragon's RSP stalls with cxd4 or ParaLLEl-RSP | plays, about 27 frames a second; the RDP draws the map |
 
-GLideN64 draws only what retail games' code for the RSP sends it. It ignores both commands the CPU gives the RDP and pictures the CPU draws itself, so no libdragon program shows a picture there.
+GLideN64 shows nothing, not even the SDK's own demos, in the macOS nightly of Mupen64Plus-Next on an ARM Mac, so it was tried in RetroArch 1.18 on Linux (x86-64 under Rosetta, in Docker, with Mesa's software OpenGL), with the core's nightly build and its interpreter (its recompiler crashes there under Rosetta).
 
 These emulators run a ROM they don't know with the CPU at about a third of the N64's speed, counting every instruction alike (cache and memory cost nothing extra). The game itself fits in that; drawing on the CPU doesn't, which is why the compat build gets the RDP to draw, and draws the map with as few instructions as it can where it must.
 
@@ -76,7 +76,7 @@ Games are saved in the cartridge's save memory. The ROMs' headers (the homebrew 
 - **`meritous.z64`: 128 KB of battery-backed SRAM** (the "SRAM 1Mbit" save type). No retail game used this much SRAM; flash cartridges and ares provide it. At start-up the game checks that all 128 KB is there: it writes to four places and reads them back, then restores them, since a cartridge with less SRAM repeats it.
 - **`meritous-flash.z64`: 128 KB of FlashRAM**, the save memory of retail games such as Paper Mario. It is erased in sectors of 16 KB and written in pages of 128 bytes, through commands written to the chip. At start-up the game reads the chip's identifier. The first Macronix chips (1997 and 1998) take read addresses in 16-bit units, so for those the game halves them.
 
-- **`meritous-compat.z64`: 32 KB of SRAM**, as retail games had. Emulators that look a game up in their list of retail games (mupen64plus and its descendants, including RetroArch's Mupen64Plus-Next and ParaLLEl-N64) give a ROM they don't know the 32 KB of SRAM if its header asks for SRAM, of either size, and no save memory otherwise. Where `meritous.z64` asks for 128 KB and finds only 32 KB, it uses that too.
+- **`meritous-compat.z64`: 32 KB of SRAM**, as retail games had. Emulators that look a game up in their list of retail games (mupen64plus and its descendants, including RetroArch's Mupen64Plus-Next and ParaLLEl-N64) give a ROM they don't know the 32 KB of SRAM if its header asks for SRAM, of either size. Mupen64Plus-Next also gives it 128 KB of FlashRAM if the header asks for that, which the libultra build ([`libultra/`](libultra/README.md)) uses. Where `meritous.z64` asks for 128 KB and finds only 32 KB, it uses that too.
 
 Without the save memory its header asks for, the title screen says the game can't be saved, and a save point says so too.
 
@@ -158,6 +158,8 @@ In ares v148 on macOS, by script:
 - Saving, then quitting to the title screen and continuing, on SRAM and on FlashRAM: the save (138 bytes) loads, its CRC matches, and the game reads it back exactly. Three saves in a row go to alternate slots, and Continue loads the third. Without SRAM (by changing the save type in the ROM's header), the game doesn't save.
 - In 32 KB of SRAM: two saves of 7 KB (after the `b` command, which marks the dungeon explored) go to alternate slots, and Continue loads the second. With the slots made 4 KB for the test, both took the whole 32 KB, and Continue loaded the second.
 
-In RetroArch 1.22.2 on macOS, by script (the log comes from the IS-Viewer, which the cores print): the results in [Other emulators](#other-emulators). With `meritous-compat.z64`, the map drawn by the RDP (ParaLLEl-N64 and Mupen64Plus-Next with angrylion) or by the CPU (ParaLLEl-N64's automatic renderer, Mupen64Plus-Next with GLideN64) matched the game's own drawing in every frame checked; with angrylion the screen matched the frame exactly; and saving, quitting and continuing worked in all four. RetroArch kept the save in its `.srm` file when it closed, and the next run continued from it. `meritous.z64` in ParaLLEl-N64 with angrylion found only 32 KB of SRAM and saved and continued in it.
+In RetroArch 1.22.2 on macOS, by script (the log comes from the IS-Viewer, which the cores print): the results in [Other emulators](#other-emulators). With `meritous-compat.z64`, the map drawn by the RDP (ParaLLEl-N64 and Mupen64Plus-Next with angrylion) or by the CPU (ParaLLEl-N64's automatic renderer) matched the game's own drawing in every frame checked; with angrylion the screen matched the frame exactly; and saving, quitting and continuing worked in all four. RetroArch kept the save in its `.srm` file when it closed, and the next run continued from it. `meritous.z64` in ParaLLEl-N64 with angrylion found only 32 KB of SRAM and saved and continued in it.
+
+In Mupen64Plus-Next with GLideN64 on Linux, by script: `meritous-compat.z64` showed the title screen, the loading screen and play as the game drew them, with frame-buffer emulation on and off; the map drawn by the CPU matched the game's own drawing in every frame checked; saving and continuing worked.
 
 Not yet tested: a real N64 or flash cartridge, FlashRAM with ares's newer emulation (after v148, which models the chips' timing and their erasing; v148's erases only 128 bytes, and starts an erase or a write on the 0xD2 command, which the game also sends), a save kept across closing ares (it writes the SRAM file when it closes normally), large saves late in a game, the controllers themselves (the scripts press keys), and PAL.

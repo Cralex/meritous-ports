@@ -47,7 +47,11 @@
 #include <string.h>
 #include <malloc.h>
 
+#ifdef N64_LIBULTRA
+#include "lu_dragon.h"       /* the libultra build (ports/n64/libultra) */
+#else
 #include <libdragon.h>
+#endif
 #include <zlib.h>
 
 #include "SDL.h"
@@ -152,21 +156,32 @@ static void flash_cmd(uint32_t cmd)
 	io_write(FLASH_CMD, cmd);
 }
 
-/* Starts the erase or page write that cmd sets up, and waits for it to
- * finish.  The chip starts on cmd itself, and goes to its status mode;
- * the older emulators start on the 0xD2 that libultra sends after it,
- * which the chip ignores while it's busy.  The status's bits 0 and 1 say
- * that a write or an erase is under way.  Its first read after a command
- * can give an old value, so the second half of a 32-bit read is used. */
-static int flash_run(uint32_t cmd, uint32_t limit_ms)
+/* Clears the status register, as libultra does after each operation:
+ * Mupen64Plus and its descendants set bit 0 (write busy) when the
+ * identifier is read, and keep it until it's cleared. */
+static void flash_clear_status(void)
+{
+	flash_cmd(0xD2000000);
+	io_write(SAVE_ADDR, 0);
+}
+
+/* Starts the erase or page write that cmd sets up, and waits for its busy
+ * bit in the status (2 for an erase, 1 for a write) to clear.  The chip
+ * starts on cmd itself, and goes to its status mode; the older emulators
+ * start on the 0xD2 that libultra sends after it, which the chip ignores
+ * while it's busy.  The status's first read after a command can give an
+ * old value, so the second half of a 32-bit read is used. */
+static int flash_run(uint32_t cmd, uint32_t busy, uint32_t limit_ms)
 {
 	uint64_t start;
+	int ok = 0;
 	flash_cmd(cmd);
 	flash_cmd(0xD2000000);
 	start = get_ticks_ms();
-	while (io_read(SAVE_ADDR) & 3)
-		if (get_ticks_ms() - start > limit_ms) return -1;
-	return 0;
+	while (io_read(SAVE_ADDR) & busy)
+		if (get_ticks_ms() - start > limit_ms) { ok = -1; break; }
+	flash_clear_status();
+	return ok;
 }
 
 /* Whether the cartridge has FlashRAM: in its identifier mode the chip
@@ -174,7 +189,10 @@ static int flash_run(uint32_t cmd, uint32_t limit_ms)
  * chips (1997 and 1998) take addresses in 16-bit units in read mode. */
 static int flash_probe(void)
 {
-	static uint8_t id[16] __attribute__((aligned(16)));    /* 8 bytes, repeated */
+	/* The identifier is 8 bytes, read alone: Mupen64Plus and its
+	 * descendants answer only a read of exactly that.  (The buffer is a
+	 * whole cache line.) */
+	static uint8_t id[16] __attribute__((aligned(16)));
 	unsigned maker, device;
 
 	/* The FlashRAM's timing, as libultra sets it. */
@@ -184,7 +202,11 @@ static int flash_probe(void)
 	PI_REG(0x30) = 0x02;
 
 	flash_cmd(0xE1000000);
-	pi_read(SAVE_ADDR, id, sizeof(id));
+	data_cache_hit_writeback_invalidate(id, sizeof(id));
+	dma_read_raw_async(id, SAVE_ADDR, 8);
+	dma_wait();
+	data_cache_hit_invalidate(id, sizeof(id));
+	flash_clear_status();
 	flash_cmd(0xF0000000);
 	if (memcmp(id, "\x11\x11\x80\x01", 4) != 0) {
 		fprintf(stderr, "save: no FlashRAM on the cartridge (%02x%02x%02x%02x)\n", id[0], id[1], id[2], id[3]);
@@ -214,14 +236,14 @@ static void flash_read(uint32_t off, uint8_t *buf, size_t len)
 static int flash_erase(int sector)
 {
 	flash_cmd(0x4B000000 | (sector * (FLASH_SECTOR / FLASH_PAGE)));
-	return flash_run(0x78000000, 4000);
+	return flash_run(0x78000000, 2, 4000);
 }
 
 static int flash_program(int page, const uint8_t *data)
 {
 	flash_cmd(0xB4000000);
 	pi_write(SAVE_ADDR, data, FLASH_PAGE);
-	return flash_run(0xA5000000 | page, 200);
+	return flash_run(0xA5000000 | page, 1, 200);
 }
 
 /* ------------------------------------------------------------------ */
