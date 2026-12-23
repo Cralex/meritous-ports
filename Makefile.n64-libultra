@@ -14,11 +14,16 @@
 #
 #   MUSIC=0 leaves the music out (dat/m), which leaves the CPU the time
 #   mixing it takes: build-n64u/meritous-libultra-nomusic.z64.
+#   RATE=11025 mixes all the sound at that rate instead of 22050, which
+#   takes about half the time: build-n64u/meritous-libultra-11k.z64 (its
+#   objects in build-n64u-11k).
 #
 #   It needs the SDK from n64sdkmod (headers and libraries under /usr), as
 #   in the Docker image ports/n64/libultra/build.sh makes.
 #
-B   = build-n64u
+RATE ?= 22050
+B   = build-n64u$(if $(filter-out 22050,$(RATE)),-$(RATE:%025=%k))
+OUT = build-n64u
 C   = ports/common
 N64 = ports/n64
 LU  = ports/n64/libultra
@@ -50,7 +55,8 @@ CFLAGS_COMMON = $(CFLAGS_BASE) -Wno-unused-function -I$(C)/shim -I$(TP)/stb -I$(
               -I$(TP)/libxmp-lite/include/libxmp-lite -DLIBXMP_STATIC -include $(N64)/shim/n64_compat.h \
               -DPORT_HWBLIT
 CFLAGS_SHIM = $(CFLAGS_BASE) -Wall -I$(C)/shim -I$(N64)/shim -I$(LU) -I$(TP)/stb -I$(TP)/zlib -Isrc \
-              -DMERITOUS_PORT_KEYNAMES -DPORT_HWBLIT -DMERITOUS_COMPACT_SAVE -DN64_LIBULTRA
+              -DMERITOUS_PORT_KEYNAMES -DPORT_HWBLIT -DMERITOUS_COMPACT_SAVE -DN64_LIBULTRA \
+              -DN64_AUDIO_RATE=$(RATE)
 CFLAGS_LU   = $(CFLAGS_SHIM) -I/usr/include/n64 -D_LANGUAGE_C -D_MIPS_SZLONG=32 -D_MIPS_SZINT=32 \
               -D_FINALROM -DNDEBUG -DF3DEX_GBI_2
 CFLAGS_XMP  = $(CFLAGS_BASE) -w -DLIBXMP_CORE_PLAYER -DLIBXMP_CORE_DISABLE_IT \
@@ -80,11 +86,11 @@ SHIM_HDR   = $(wildcard $(C)/shim/*.h) $(wildcard $(N64)/shim/*.h) $(wildcard $(
 DATA_FILES = $(filter-out dat/d/helpfile.txt,$(shell find dat -type f | sort))
 
 MUSIC ?= 1
-ROM_NAME = meritous-libultra$(if $(filter 0,$(MUSIC)),-nomusic)
+ROM_NAME = meritous-libultra$(if $(filter 0,$(MUSIC)),-nomusic)$(if $(filter-out 22050,$(RATE)),-$(RATE:%025=%k))
 DATA_DIR = $(B)/data$(if $(filter 0,$(MUSIC)),-nomusic)
 
 .PHONY: all test-z64 clean
-all: $(B)/$(ROM_NAME).z64
+all: $(OUT)/$(ROM_NAME).z64
 
 $(B)/game/levelblit.o: src/levelblit.c $(N64)/shim/n64_compat.h src/keynames.h src/save.h src/savedelta.h
 	@mkdir -p $(dir $@)
@@ -164,7 +170,7 @@ define LINK
 	makemask $(3)
 endef
 
-$(B)/$(ROM_NAME).z64: $(CODE_OBJ) $(DATA_DIR)/lu_data.o $(B)/libxmp.a $(B)/libz.a $(LU)/lu.ld
+$(OUT)/$(ROM_NAME).z64: $(CODE_OBJ) $(DATA_DIR)/lu_data.o $(B)/libxmp.a $(B)/libz.a $(LU)/lu.ld
 	$(call LINK,$(B)/$(ROM_NAME).elf,$(DATA_DIR)/lu_data.o,$@)
 
 test-z64: $(CODE_OBJ) $(B)/libxmp.a $(B)/libz.a $(LU)/lu.ld

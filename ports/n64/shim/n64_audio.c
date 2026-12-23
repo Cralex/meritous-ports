@@ -31,7 +31,11 @@
 #include "port.h"
 #include "n64.h"
 
+#ifdef N64_AUDIO_RATE
+#define RATE    N64_AUDIO_RATE        /* set by the build (Makefile.n64-libultra) */
+#else
 #define RATE    22050
+#endif
 #define BUFFERS 6                     /* of about 1/25 s each */
 
 /* ------------------------------------------------------------------ */

@@ -15,7 +15,7 @@ ports/n64/libultra/build.sh test-z64 TEST_SCRIPT=path/to/script.txt
 ports/n64/libultra/build.sh clean
 ```
 
-The ROM includes the music from `dat/m` when it's there. Mixing it takes about a sixth of the CPU's time in play; without it (`MUSIC=0`), play holds 30 frames a second in Mupen64Plus-Next where it otherwise drops. `SAVETYPE=sram32k` makes the ROM save in 32 KB of SRAM instead of FlashRAM.
+The ROM includes the music from `dat/m` when it's there. Mixing it takes about a sixth of the CPU's time in play; without it (`MUSIC=0`), play holds 30 frames a second in Mupen64Plus-Next where it otherwise drops. `RATE=11025` mixes all the sound at 11 kHz instead of 22 kHz (`build-n64u/meritous-libultra-11k.z64`), which keeps the music for about two thirds of the cost, with duller sound. `SAVETYPE=sram32k` makes the ROM save in 32 KB of SRAM instead of FlashRAM.
 
 ## How it works
 
